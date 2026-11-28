@@ -407,3 +407,7 @@ A dongle left in the OBD port draws power all the time, and the Leaf's 12V batte
 - First sync uploads every trip already on the device.
 - It never touches columns you add yourself (notes, destinations).
 - On LeafDash: one "Sheet URL" field on the setup page, an "uploaded up to trip N" marker in flash, and an upload step after the clock sync. HTTPS uses the ESP32's built-in root certificate bundle.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
