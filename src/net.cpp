@@ -1,0 +1,716 @@
+#include "net.h"
+#include "shared.h"
+#include "settings.h"
+#include "clock.h"
+#include "units.h"
+#include "storage.h"
+#include "trip.h"
+#include "web_pages.h"
+#include "metrics.h"
+#include "evlog.h"
+#include <WiFi.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <ESPmDNS.h>
+#include <LittleFS.h>
+
+NetStatus netStatus;
+
+static WebServer server(80);
+static DNSServer dns;
+static bool setupMode = false;
+static bool routesAdded = false, serverOn = false, mdnsOn = false;
+static bool staTrying = false;
+static bool staScanning = false;    // joining step 1: background scan for the network
+static bool staBlind = false;       // joining a network the scan didn't see (hidden, or scan failed)
+static uint8_t staFails = 0;        // failed attempts in a row (retry sooner at first)
+static uint32_t staStartMs = 0, lastStaAttempt = 0, restartAtMs = 0;
+static uint32_t hotspotUntil = 0;    // keep looking for the phone hotspot until then (set when the car comes on)
+static uint8_t notSeen[3] = {0, 0, 0};   // attempts in a row where the network wasn't in the scan, per target
+static volatile uint8_t lastDropReason = 0;   // why the network dropped us (ESP-IDF reason code)
+static bool quickRetry = false;                // dropped while connected: try again in a few seconds
+static bool homeAway = false;        // home Wi-Fi wasn't in the last scan: we're probably not at home
+
+static const uint32_t STA_RETRY_MS = 120000;   // retry home Wi-Fi every 2 min while parked
+static const uint32_t STA_TIMEOUT_MS = 20000;
+
+// =====================================================================
+// Helpers
+// =====================================================================
+// Device name: the user's, or "LeafDash-XXXX" (last 4 hex digits of the MAC).
+// It is also the Wi-Fi network name.
+static String defaultName() {
+  uint64_t mac = ESP.getEfuseMac();
+  char b[32];
+  snprintf(b, sizeof b, "%s%04X", SETUP_AP_PREFIX, (unsigned)((mac >> 32) & 0xFFFF));
+  return b;
+}
+static String makeApName() { return settings.name.length() ? settings.name : defaultName(); }
+
+// Web address name (http://<host>.local): the device name in lower case,
+// letters and digits only, other characters as '-'. Default "leafdash".
+String netHostName() {
+  if (!settings.name.length()) return MDNS_NAME;
+  String h;
+  for (size_t i = 0; i < settings.name.length() && h.length() < 31; i++) {
+    char c = settings.name[i];
+    if (c == '\'') continue;                       // "Sonny's" -> "sonnys"
+    if (isalnum((unsigned char)c)) h += (char)tolower((unsigned char)c);
+    else if (h.length() && h[h.length() - 1] != '-') h += '-';
+  }
+  while (h.length() && h[h.length() - 1] == '-') h.remove(h.length() - 1);
+  return h.length() ? h : String(MDNS_NAME);
+}
+
+static String jsonEscape(const String& s) {
+  String o;
+  for (size_t i = 0; i < s.length(); i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\') { o += '\\'; o += c; }
+    else if ((uint8_t)c < 0x20) o += ' ';
+    else o += c;
+  }
+  return o;
+}
+
+static void isoUtc(uint32_t epoch, char* out, size_t n) {
+  if (!epoch) { out[0] = 0; return; }
+  time_t t = epoch; struct tm tm; gmtime_r(&t, &tm);
+  strftime(out, n, "%Y-%m-%dT%H:%M:%SZ", &tm);
+}
+
+// =====================================================================
+// Handlers
+// =====================================================================
+static String slotsJson() {
+  String j;
+  for (int i = 0; i < SLOT_COUNT; i++) { if (i) j += ","; j += String(settings.slots[i]); }
+  return j;
+}
+
+static String metricsJson() {
+  String j;
+  for (int i = 0; i < M_COUNT; i++) { if (i) j += ","; j += "\"" + String(metricName(i)) + "\""; }
+  j += "],\"morder\":[";
+  for (int i = 0; i < M_COUNT; i++) { if (i) j += ","; j += String(METRIC_ORDER[i]); }
+  return j;
+}
+
+// Last time a web page talked to us. An open trips or setup page asks for
+// /api/status every few seconds, so this says "someone is using the page".
+static uint32_t lastWebMs = 0;
+bool netPageInUse() { return lastWebMs && millis() - lastWebMs < 30000; }
+
+static void sendStatus() {
+  lastWebMs = millis();
+  const bool g1 = fresh(leaf.g1, leaf.g1At), g2 = fresh(leaf.g2, leaf.g2At), g4 = fresh(leaf.g4, leaf.g4At);
+  String j = "{";
+  j += "\"live\":" + String(g1 ? "true" : "false");
+  if (g1) {
+    j += ",\"soc\":" + String(leaf.socPct, 2) + ",\"soh\":" + String(leaf.sohPct, 2);
+    j += ",\"hx\":" + String(leaf.hxPct, 2) + ",\"ah\":" + String(leaf.ah, 2);
+    if (leaf.v12 > 0) j += ",\"v12\":" + String(leaf.v12, 2);
+  }
+  if (g1 && g2) j += ",\"kw\":" + String(leaf.packV * leaf.currentA / 1000.0f, 1) + ",\"packV\":" + String(leaf.packV, 1);
+  if (g2) j += ",\"cellMin\":" + String(leaf.cellMin) + ",\"cellMax\":" + String(leaf.cellMax);
+  if (g2) {                                      // all 96 cells, mV (0 = no reading), for the cell skyline
+    j += ",\"cells\":[";
+    for (int i = 0; i < 96; i++) { if (i) j += ","; j += String(leaf.cells[i]); }
+    j += "]";
+  }
+  if (leaf.outsideAt && millis() - leaf.outsideAt < 300000) j += ",\"out\":" + String(leaf.outsideC, 0);
+  if (g4) j += ",\"tMin\":" + String(leaf.tMin) + ",\"tMax\":" + String(leaf.tMax);
+  float kwh = 0;
+  if (packKwh(kwh)) j += ",\"kwh\":" + String(kwh, 1) + (leaf.gids ? ",\"gids\":" + String(leaf.gids) : String(""));
+  float lo = 0, hi = 0;
+  if (tireRange(lo, hi)) j += ",\"psiLo\":" + String(lo, 1) + ",\"psiHi\":" + String(hi, 1);
+  j += ",\"psi\":[" + String(leaf.psi[0], 1) + "," + String(leaf.psi[1], 1) + "," + String(leaf.psi[2], 1) + "," + String(leaf.psi[3], 1) + "]";
+  j += ",\"link\":\"" + String(linkText()) + "\"";
+  j += ",\"trip\":{\"active\":" + String(tripLive.active ? "true" : "false");
+  if (tripLive.active) {
+    j += ",\"id\":" + String(tripLive.id) + ",\"min\":" + String((millis() - tripLive.startMs) / 60000);
+    j += ",\"whUsed\":" + String(tripLive.whUsed, 0) + ",\"whIn\":" + String(tripLive.whIn, 0);
+    if (tripLive.distanceKnown) j += ",\"distM\":" + String(tripLive.distanceM, 0);
+  }
+  j += "}";
+  j += ",\"time\":{\"valid\":" + String(clockValid() ? "true" : "false") + ",\"source\":\"" + clockSource() +
+       "\",\"rtc\":" + String(clockHasRtc() ? "true" : "false") + ",\"now\":" + String(clockNow()) + "}";
+  // Used space: asking LittleFS walks the whole file system, so only every minute.
+  static uint32_t usedKB = 0, usedAt = 0;
+  if (!usedAt || millis() - usedAt > 60000) { usedKB = storageUsedKB(); usedAt = millis(); }
+  j += ",\"store\":{\"usedKB\":" + String(usedKB) + ",\"totalKB\":" + String(storageTotalKB()) +
+       ",\"trips\":" + String(storageTripCount()) + "}";
+  j += ",\"car\":{\"gen\":" + String(leaf.gen) + ",\"genName\":\"" + genName(leaf.gen) + "\",\"g1len\":" + String(leaf.g1Len) +
+       ",\"sohLbc\":" + String(leaf.sohLbc, 2) + "}";
+  j += ",\"diag\":{\"tpms\":\"" + jsonEscape(diag.tpms) + "\",\"gear\":\"" + jsonEscape(diag.gear) +
+       "\",\"odo\":\"" + jsonEscape(diag.odo) + "\",\"speed\":\"" + jsonEscape(diag.speed) + "\",\"err\":\"" + jsonEscape(lastError) + "\"}";
+  j += ",\"net\":{\"setup\":" + String(setupMode ? "true" : "false") + ",\"host\":\"" + netHostName() + "\",\"ap\":\"" + jsonEscape(netStatus.apName) +
+       "\",\"ip\":\"" + netStatus.ip + "\"}";
+  j += ",\"settings\":{\"ssid\":\"" + jsonEscape(settings.ssid) + "\",\"hs\":\"" + jsonEscape(settings.hsSsid) + "\",\"ah\":" + String(settings.newPackAh, 1) +
+       ",\"tempF\":" + String(settings.tempF ? "true" : "false") +
+       ",\"distU\":" + String(settings.distUnits) + ",\"carU\":" + String(settings.carUnits) + ",\"du\":\"" + distName() + "\"" +
+       ",\"clk24\":" + String(settings.clock24 ? "true" : "false") + ",\"datef\":" + String(settings.dateFmt) + ",\"slots\":[" + slotsJson() + "],\"metrics\":[" + metricsJson() + "]" +
+       ",\"cards\":" + String(settings.cards) + ",\"chg\":" + String(settings.chargeScreen ? "true" : "false") +
+       ",\"tz\":\"" + jsonEscape(settings.tz) + "\"" +
+       ",\"name\":\"" + jsonEscape(settings.name) + "\",\"defName\":\"" + defaultName() + "\"" +
+       ",\"cols\":\"" + jsonEscape(settings.cols) + "\"" +
+       ",\"chart\":\"" + jsonEscape(settings.chart) + "\"" +
+       ",\"appw\":" + String(settings.apPass.length() ? "true" : "false") + ",\"ownNet\":" + String(settings.ownNet ? "true" : "false") +
+       ",\"gen\":" + String(settings.carGen) + ",\"odoU\":" + String(settings.odoUnits) +
+       ",\"tires\":[" + String(settings.tireMap[0]) + "," + String(settings.tireMap[1]) + "," + String(settings.tireMap[2]) + "," + String(settings.tireMap[3]) + "]" +
+       ",\"mac\":\"" + jsonEscape(settings.dongleMac) + "\",\"mname\":\"" + jsonEscape(settings.dongleName) + "\"}";
+  j += "}";
+  server.send(200, "application/json", j);
+}
+
+// SOH estimate, worked out from the stored capacity (not stored itself).
+// Prefers the battery's own figure (saved since firmware 2); else Ah / new-pack Ah.
+static double tripSoh(const TripRec& r) {
+  if (r.sohLbc100) return r.sohLbc100 / 100.0;
+  return settings.newPackAh > 0 ? r.ah100 / settings.newPackAh : 0;
+}
+
+static String tripJson(const TripRec& r) {
+  char b[640];
+  snprintf(b, sizeof b,
+           "{\"id\":%u,\"start\":%u,\"dur\":%u,\"m0\":%ld,\"m1\":%ld,\"soc0\":%.2f,\"soc1\":%.2f,"
+           "\"whU\":%u,\"whI\":%u,\"g0\":%u,\"g1\":%u,\"tmin\":%d,\"tmax\":%d,\"plo\":%.1f,\"phi\":%.1f,"
+           "\"ah\":%.2f,\"hx\":%.2f,\"soh\":%.2f,\"qc\":%d,\"l12\":%d,"
+           "\"pk\":%s,\"pr\":%s,\"cd\":%d,\"out\":%s,\"clim\":%d,\"aux\":%d,\"v12\":%s,"
+           "\"fw\":%u,\"cov\":%d,\"drv\":%d,\"cl\":%u,\"cn\":%u,\"pv0\":%.1f,\"pv1\":%.1f,\"pvm\":%.1f,\"flags\":%u}",
+           (unsigned)r.id, (unsigned)r.startEpoch, (unsigned)r.durationS,
+           r.odoStartM == ODO_NONE ? -1L : (long)r.odoStartM, r.odoEndM == ODO_NONE ? -1L : (long)r.odoEndM,
+           r.socStart / 100.0, r.socEnd / 100.0, (unsigned)r.whUsed, (unsigned)r.whIn,
+           r.gidStart, r.gidEnd, r.tMin == 127 ? 0 : r.tMin, r.tMax == -128 ? 0 : r.tMax,
+           r.psiLo2 / 2.0, r.psiHi2 / 2.0, r.ah100 / 100.0, r.hx100 / 100.0, tripSoh(r),
+           r.qcCount == COUNT_NONE ? -1 : (int)r.qcCount, r.l1l2Count == COUNT_NONE ? -1 : (int)r.l1l2Count,
+           r.peakKw10 == PEAK_NONE ? "null" : String(r.peakKw10 / 10.0, 1).c_str(),
+           r.peakKw10 == PEAK_NONE ? "null" : String(r.peakRegenKw10 / 10.0, 1).c_str(),
+           r.cellSpreadMv == COUNT_NONE ? -1 : (int)r.cellSpreadMv,
+           r.outsideC == TEMP_NONE ? "null" : String((int)r.outsideC).c_str(),
+           r.climateWh == COUNT_NONE ? -1 : (int)r.climateWh, r.auxWh == COUNT_NONE ? -1 : (int)r.auxWh,
+           r.v12Low10mV ? String(r.v12Low10mV / 100.0, 2).c_str() : "null",
+           r.fw, r.coveragePct == COVER_NONE ? -1 : (int)r.coveragePct, r.driveS == COUNT_NONE ? -1 : (int)r.driveS,
+           r.cellLowMv, r.cellLowNo, r.packVStart10 / 10.0, r.packVEnd10 / 10.0, r.packVMin10 / 10.0, r.flags);
+  return b;
+}
+
+// All trips (or the last ?n=), oldest first.
+static void sendTrips() {
+  uint32_t count = storageTripCount();
+  uint32_t n = server.hasArg("n") ? server.arg("n").toInt() : 1000;
+  uint32_t from = count > n ? count - n : 0;
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.send(200, "application/json", "");
+  File f = LittleFS.open("/trips.bin", "r");
+  String chunk = "[";
+  bool first = true;
+  if (f && f.seek(from * sizeof(TripRec))) {
+    TripRec r;
+    while (f.read((uint8_t*)&r, sizeof r) == sizeof r) {
+      if (r.magic != TRIP_MAGIC) continue;
+      if (!first) chunk += ",";
+      first = false;
+      chunk += tripJson(r);
+      if (chunk.length() > 1400) { server.sendContent(chunk); chunk = ""; }
+    }
+  }
+  if (f) f.close();
+  chunk += "]";
+  server.sendContent(chunk);
+  server.sendContent("");
+}
+
+// Drives as CSV, one row per trip (UTC times; the web page also offers local
+// times). Charging sessions are left out; the charge counters cover those.
+// Blank cell = not read.
+static String num(bool ok, double v, int dec) { return ok ? String(v, dec) : String(""); }
+
+static void sendTripsCsv() {
+  const bool f = settings.tempF;
+  const char* tu = f ? "f" : "c";
+  server.sendHeader("Content-Disposition", "attachment; filename=leafdash_trips.csv");
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.send(200, "text/csv", "");
+  server.sendContent(String("trip,start_utc,duration_min,drive_min,odometer,distance,units,kwh_used,kwh_in,kwh_net,efficiency,"
+                     "climate_kwh,aux_kwh,gids_start,gids_end,peak_kw,peak_regen_kw,pack_v_start,pack_v_end,pack_v_min,") +
+                     "outside_temp_" + tu + ",pack_temp_min_" + tu + ",pack_temp_max_" + tu +
+                     ",cell_spread_mv,lowest_cell_mv,lowest_cell_no,tire_start_low_psi,tire_start_high_psi,low_12v,"
+                     "ah,hx,soh,quick_charges,l1l2_charges,coverage_pct,fw\n");
+  File file = LittleFS.open("/trips.bin", "r");
+  TripRec r;
+  String chunk;
+  while (file && file.read((uint8_t*)&r, sizeof r) == sizeof r) {
+    if (r.magic != TRIP_MAGIC || (r.flags & TRIP_CHARGE)) continue;
+    char t[24]; isoUtc(r.startEpoch, t, sizeof t);
+    const bool odo = r.odoEndM != ODO_NONE;
+    uint32_t m;
+    const bool dist = tripMetres(r, m);
+    const double d = metresTo(m);
+    const double net = ((double)r.whUsed - (double)r.whIn) / 1000.0;
+    const bool temps = r.tMin != 127 && r.tMax != -128;
+    const bool peaks = r.peakKw10 != PEAK_NONE;
+    auto tc = [f](int c) { return f ? c * 9.0 / 5 + 32 : (double)c; };
+    String line = String(r.id) + "," + t + "," + String(r.durationS / 60.0, 1) + "," +
+      num(r.driveS != COUNT_NONE, r.driveS / 60.0, 1) + "," +
+      num(odo, round(metresTo(r.odoEndM)), 0) + "," + num(dist, d, 1) + "," + distName() + "," +
+      String(r.whUsed / 1000.0, 2) + "," + String(r.whIn / 1000.0, 2) + "," + String(net, 2) + "," +
+      num(dist && net > 0.05, d / net, 2) + "," +
+      num(r.climateWh != COUNT_NONE, r.climateWh / 1000.0, 2) + "," + num(r.auxWh != COUNT_NONE, r.auxWh / 1000.0, 2) + "," +
+      num(r.gidStart, r.gidStart, 0) + "," + num(r.gidEnd, r.gidEnd, 0) + "," +
+      num(peaks, r.peakKw10 / 10.0, 1) + "," + num(peaks, r.peakRegenKw10 / 10.0, 1) + "," +
+      num(r.packVStart10, r.packVStart10 / 10.0, 1) + "," + num(r.packVEnd10, r.packVEnd10 / 10.0, 1) + "," +
+      num(r.packVMin10, r.packVMin10 / 10.0, 1) + "," +
+      num(r.outsideC != TEMP_NONE, tc(r.outsideC), 0) + "," +
+      num(temps, tc(r.tMin), 0) + "," + num(temps, tc(r.tMax), 0) + "," +
+      num(r.cellSpreadMv != COUNT_NONE, r.cellSpreadMv, 0) + "," +
+      num(r.cellLowMv, r.cellLowMv, 0) + "," + num(r.cellLowNo, r.cellLowNo, 0) + "," +
+      num(r.psiLo2, r.psiLo2 / 2.0, 1) + "," + num(r.psiHi2, r.psiHi2 / 2.0, 1) + "," +
+      num(r.v12Low10mV, r.v12Low10mV / 100.0, 2) + "," +
+      num(r.ah100, r.ah100 / 100.0, 2) + "," + num(r.hx100, r.hx100 / 100.0, 2) + "," + num(r.ah100 || r.sohLbc100, tripSoh(r), 1) + "," +
+      num(r.qcCount != COUNT_NONE, r.qcCount, 0) + "," + num(r.l1l2Count != COUNT_NONE, r.l1l2Count, 0) + "," +
+      num(r.coveragePct != COVER_NONE, r.coveragePct, 0) + "," + num(r.fw, r.fw, 0) + "\n";
+    chunk += line;
+    if (chunk.length() > 1400) { server.sendContent(chunk); chunk = ""; }
+  }
+  if (file) file.close();
+  server.sendContent(chunk);
+  server.sendContent("");
+}
+
+// The page sends the browser's clock. Used only if we have nothing better.
+static void handleTime() {
+  uint32_t e = server.arg("epoch").toInt();
+  if (e && (!clockValid() || (strcmp(clockSource(), "browser") == 0 && labs((long)(e - clockNow())) > 120)))
+    clockSet(e, "browser");
+  server.send(200, "application/json", String("{\"valid\":") + (clockValid() ? "true" : "false") + "}");
+}
+
+static void handleScan() {
+  if (staScanning) { server.send(200, "application/json", "[]"); return; }   // our own scan is running
+  if (!(WiFi.getMode() & WIFI_STA)) WiFi.mode(netStatus.apOn ? WIFI_AP_STA : WIFI_STA);
+  int n = WiFi.scanNetworks();
+  String j = "[";
+  for (int i = 0; i < n; i++) {
+    if (i) j += ",";
+    j += "{\"ssid\":\"" + jsonEscape(WiFi.SSID(i)) + "\",\"rssi\":" + String(WiFi.RSSI(i)) + "}";
+  }
+  j += "]";
+  WiFi.scanDelete();
+  server.send(200, "application/json", j);
+}
+
+// Bluetooth devices from the last scan (empty in setup mode: Bluetooth is off then).
+static void handleBle() {
+  String j = "[";
+  for (int i = 0; i < seenCount; i++) {
+    if (i) j += ",";
+    j += "{\"name\":\"" + jsonEscape(seenDevices[i].name) + "\",\"addr\":\"" + seenDevices[i].addr +
+         "\",\"rssi\":" + String(seenDevices[i].rssi) + ",\"obd\":" + (seenDevices[i].obd ? "true" : "false") + "}";
+  }
+  j += "]";
+  server.send(200, "application/json", j);
+}
+
+static void handleSave() {
+  String ssid = server.arg("ssid"); ssid.trim();
+  String pass = server.arg("pass");
+  if (!(ssid == settings.ssid && pass.length() == 0)) settings.pass = pass;   // blank = keep old password
+  settings.ssid = ssid;
+  String hs = server.arg("hs"); hs.trim();
+  String hpass = server.arg("hpass");
+  if (!(hs == settings.hsSsid && hpass.length() == 0)) settings.hsPass = hpass;   // blank = keep old password
+  settings.hsSsid = hs;
+  float ah = server.arg("ah").toFloat();
+  if (ah >= 10 && ah <= 300) settings.newPackAh = ah;
+  settings.tempF = server.arg("tempF") == "1";
+  if (server.hasArg("distU")) { int v = server.arg("distU").toInt(); if (v >= 0 && v <= 2) settings.distUnits = v; }
+  if (server.hasArg("clk")) settings.clock24 = server.arg("clk") == "24";
+  if (server.hasArg("datef")) { int v = server.arg("datef").toInt(); if (v >= 0 && v <= 2) settings.dateFmt = v; }
+  for (int i = 0; i < SLOT_COUNT; i++) {
+    String a = "s" + String(i);
+    if (server.hasArg(a)) { int v = server.arg(a).toInt(); if (v >= 0 && v < M_COUNT) settings.slots[i] = v; }
+  }
+  uint16_t cards = 0;
+  for (int i = 0; i < 8; i++) if (server.hasArg("c" + String(i))) cards |= 1 << i;
+  settings.cards = cards;
+  settings.chargeScreen = server.hasArg("chg");
+  settings.ownNet = server.hasArg("ownNet");
+  if (server.hasArg("gen")) { int v = server.arg("gen").toInt(); if (v >= 0 && v <= 3) settings.carGen = v; }
+  if (server.hasArg("odoU")) { int v = server.arg("odoU").toInt(); if (v >= 0 && v <= 2) settings.odoUnits = v; }
+  if (server.hasArg("t0")) {                       // tire map: must use each sensor once
+    uint8_t m[4], seen = 0;
+    for (int w = 0; w < 4; w++) { int v = server.arg("t" + String(w)).toInt(); m[w] = (v >= 0 && v < 4) ? v : 0; seen |= 1 << m[w]; }
+    if (seen == 0x0F) memcpy(settings.tireMap, m, 4);
+  }
+  // Device name: printable ASCII, up to 24 characters ("" = default).
+  if (server.hasArg("name")) {
+    String n = server.arg("name"); n.trim();
+    String clean;
+    for (size_t i = 0; i < n.length() && clean.length() < 24; i++) if (n[i] >= 32 && n[i] < 127) clean += n[i];
+    settings.name = clean;
+  }
+  // Own-network password: 8-63 characters, blank = keep, "-" = remove.
+  if (server.hasArg("appass")) {
+    String p = server.arg("appass");
+    if (p == "-") settings.apPass = "";
+    else if (p.length() >= 8 && p.length() <= 63) settings.apPass = p;
+  }
+  String tz = server.arg("tz"); tz.trim();
+  if (tz.length() && tz.length() < 64) settings.tz = tz;
+  String mac = server.arg("mac"); mac.trim(); mac.toLowerCase();
+  if (!mac.equalsIgnoreCase(settings.dongleMac)) settings.dongleName = mac.length() ? server.arg("mname") : String("");
+  settings.dongleMac = mac;
+  settingsSave();
+  String page = FPSTR(SAVED_HTML);                 // show the (possibly new) web address
+  page.replace("leafdash.local", netHostName() + ".local");
+  server.send(200, "text/html", page);
+  restartAtMs = millis() + 1500;
+}
+
+// Captive portal: send any unknown request on our own network to the page.
+static void handleNotFound() {
+  if (netStatus.apOn && server.hostHeader() != WiFi.softAPIP().toString()) {
+    server.sendHeader("Location", String("http://") + WiFi.softAPIP().toString() + (setupMode ? "/setup" : "/"), true);
+    server.send(302, "text/plain", "");
+    return;
+  }
+  server.send(404, "text/plain", "not found");
+}
+
+static void addRoutes() {
+  if (routesAdded) return;
+  routesAdded = true;
+  // Trips page. Reachable in setup mode too (the captive-portal pop-up still
+  // lands on /setup, via handleNotFound()).
+  server.on("/", HTTP_GET, [] { lastWebMs = millis(); server.send_P(200, "text/html", INDEX_HTML); });
+  server.on("/setup", HTTP_GET, [] { lastWebMs = millis(); server.send_P(200, "text/html", SETUP_HTML); });
+  server.on("/api/status", HTTP_GET, sendStatus);
+  server.on("/api/trips", HTTP_GET, sendTrips);
+  server.on("/trips.csv", HTTP_GET, sendTripsCsv);
+  server.on("/api/time", HTTP_GET, handleTime);
+  server.on("/api/scan", HTTP_GET, handleScan);
+  server.on("/api/ble", HTTP_GET, handleBle);
+  server.on("/api/save", HTTP_POST, handleSave);
+  // Trips table layout from the web page: "date,time,dist,..." (letters,
+  // digits and commas only). Saved without a restart.
+  // Web page layout choices, saved on LeafDash so every phone and computer sees the same.
+  // Only short lists of letters, digits and commas are accepted.
+  auto saveLayout = [](String& dest) {
+    String v = server.arg("v");
+    bool ok = v.length() <= 400;
+    for (size_t i = 0; ok && i < v.length(); i++) ok = isalnum((unsigned char)v[i]) || v[i] == ',';
+    if (ok) { dest = v; settingsSave(); }
+    server.send(ok ? 200 : 400, "text/plain", ok ? "saved" : "bad");
+  };
+  // What happened this power-on and the one before (Bluetooth, Wi-Fi, car).
+  server.on("/events.txt", HTTP_GET, [] {
+    lastWebMs = millis();
+    String prev = evlogRead(true), cur = evlogRead(false);
+    server.send(200, "text/plain; charset=utf-8",
+                "This power-on (minutes:seconds since power-on):\n" + (cur.length() ? cur : String("(nothing yet)\n")) +
+                "\nPrevious power-on:\n" + (prev.length() ? prev : String("(none saved)\n")));
+  });
+  server.on("/api/cols", HTTP_POST, [saveLayout] { saveLayout(settings.cols); });
+  server.on("/api/chart", HTTP_POST, [saveLayout] { saveLayout(settings.chart); });
+  server.onNotFound(handleNotFound);
+}
+
+// =====================================================================
+// Radio control
+// =====================================================================
+static void startServer() {
+  addRoutes();
+  if (!serverOn) { server.begin(); serverOn = true; }
+}
+
+static void stopServer() {
+  if (serverOn) { server.stop(); serverOn = false; }
+}
+
+static void startAp() {
+  if (netStatus.apOn) return;
+  netStatus.apName = makeApName();
+  WiFi.mode(staTrying || netStatus.staOn ? WIFI_AP_STA : WIFI_AP);
+  // Setup mode is always open, so a forgotten password can't lock anyone out.
+  const bool pw = !setupMode && settings.apPass.length() >= 8;
+  WiFi.softAP(netStatus.apName.c_str(), pw ? settings.apPass.c_str() : nullptr);
+  delay(100);
+  dns.start(53, "*", WiFi.softAPIP());
+  netStatus.apOn = true;
+  if (!netStatus.staOn) netStatus.ip = WiFi.softAPIP().toString();
+  startServer();
+  Serial.printf("[wifi] own network '%s' at %s\n", netStatus.apName.c_str(), WiFi.softAPIP().toString().c_str());
+}
+
+enum StaTarget : uint8_t { STA_NONE, STA_HOME, STA_HOTSPOT };
+static StaTarget staTarget = STA_NONE, lastFailed = STA_NONE;
+static StaTarget lastJoined = STA_NONE;        // the network we were last on: tried first when parked
+
+static const uint32_t HOTSPOT_WINDOW_MS = 600000;   // first 10 min after power-on...
+static const uint32_t HOTSPOT_CAR_MS = 300000;      // ...and 5 min after the car starts answering
+static const uint32_t HOTSPOT_RETRY_MS = 12000;
+static const uint32_t HOTSPOT_TIMEOUT_MS = 15000;   // phones can be slow to hand out an address
+
+static bool haveHome() { return settings.ssid.length() > 0; }
+static bool haveHotspot() { return settings.hsSsid.length() > 0; }
+
+// Joining is two steps: a quick scan (a couple of seconds, in the background),
+// then WiFi.begin() with the network's exact name as seen in the scan. The
+// scan lets us
+//  - match names loosely: iPhones name their hotspot with a curly apostrophe
+//    ("Sonny’s iPhone") that's easy to type as a straight one, and case or
+//    stray spaces don't matter either;
+//  - tell "not seen at all" (off, out of range, or 5 GHz only: the ESP32 is
+//    2.4 GHz only) apart from "seen but wouldn't let us in" (password).
+static const char* targetName(StaTarget t) { return t == STA_HOME ? "home Wi-Fi" : "hotspot"; }
+
+static String normName(const String& in) {
+  String s = in;
+  s.replace("\xE2\x80\x99", "'");                  // ’ (UTF-8) -> '
+  s.replace("\xE2\x80\x98", "'");                  // ‘ -> '
+  s.trim();
+  s.toLowerCase();
+  return s;
+}
+
+static void startSta(StaTarget t) {
+  WiFi.mode(netStatus.apOn ? WIFI_AP_STA : WIFI_STA);
+  WiFi.setHostname(netHostName().c_str());          // name shown in the router's device list
+  WiFi.scanDelete();
+  WiFi.scanNetworks(true);                          // async
+  staScanning = staTrying = true;
+  staTarget = t;
+  staStartMs = lastStaAttempt = millis();
+}
+
+static void staOff();
+
+// This attempt is over without a connection.
+static void attemptFailed(uint32_t now, int status) {
+  const String who = staTarget == STA_HOME ? "home Wi-Fi" : "hotspot";
+  netStatus.result = staBlind ? who + " not found" : who + ": password?";
+  evlog("Wi-Fi: couldn't join %s (%s, status %d)", targetName(staTarget),
+        staBlind ? "not seen; 2.4 GHz only" : "seen; check the password", status);
+  if (staFails < 255) staFails++;
+  lastFailed = staTarget;
+  staOff();
+  lastStaAttempt = now;
+}
+
+// Scan finished: find the network and join it.
+static void scanDone(int n, uint32_t now) {
+  staScanning = false;
+  const String& want = staTarget == STA_HOME ? settings.ssid : settings.hsSsid;
+  const String& pass = staTarget == STA_HOME ? settings.pass : settings.hsPass;
+  const String key = normName(want);
+  String found, seen;
+  int rssi = 0;
+  for (int i = 0; i < n; i++) {
+    String s = WiFi.SSID(i);
+    if (seen.length() < 160) seen += (seen.length() ? ", " : "") + s;
+    if (found.length() == 0 && normName(s) == key) { found = s; rssi = WiFi.RSSI(i); }
+  }
+  WiFi.scanDelete();
+  if (staTarget == STA_HOME) homeAway = !found.length();
+  if (!found.length()) {
+    // Not in the scan: off, out of range, 5 GHz only, or a hidden network
+    // (those never show up). Give up right away, so the radio is free for
+    // Bluetooth; every 4th time, try the saved name anyway for the hidden case.
+    staBlind = true;
+    Serial.printf("[wifi] %s '%s' not seen (networks seen: %s)\n",
+                  targetName(staTarget), want.c_str(), n > 0 ? seen.c_str() : "none");
+    if (notSeen[staTarget] < 255) notSeen[staTarget]++;
+    if (notSeen[staTarget] % 4 != 0) { attemptFailed(now, -1); return; }
+    Serial.println("[wifi] trying it anyway in case it's hidden");
+    WiFi.begin(want.c_str(), pass.c_str());
+    staStartMs = now;
+    return;
+  }
+  notSeen[staTarget] = 0;
+  staBlind = false;
+  if (found != want) Serial.printf("[wifi] using '%s' for '%s'\n", found.c_str(), want.c_str());
+  Serial.printf("[wifi] joining %s '%s' (signal %d)\n", targetName(staTarget), found.c_str(), rssi);
+  WiFi.begin(found.c_str(), pass.c_str());
+  staStartMs = now;
+}
+
+static void onStaConnected() {
+  staTrying = false;
+  netStatus.staOn = true;
+  netStatus.onHotspot = staTarget == STA_HOTSPOT;
+  netStatus.ip = WiFi.localIP().toString();
+  lastFailed = STA_NONE;
+  staFails = 0;
+  lastJoined = staTarget;
+  evlog("Wi-Fi: joined %s, %s", netStatus.onHotspot ? "hotspot" : "home Wi-Fi", netStatus.ip.c_str());
+  netStatus.result = clockValid() ? "" : "joined, getting time";
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");   // UTC; clockValid() adopts it
+  if (!mdnsOn && MDNS.begin(netHostName().c_str())) { MDNS.addService("http", "tcp", 80); mdnsOn = true; }
+  startServer();
+  Serial.printf("[wifi] connected to %s, http://%s.local or http://%s\n",
+                netStatus.onHotspot ? "hotspot" : "home Wi-Fi", netHostName().c_str(), netStatus.ip.c_str());
+}
+
+// Drop the station connection only (our own network, if up, stays up).
+static void staOff() {
+  if (mdnsOn) { MDNS.end(); mdnsOn = false; }
+  if (!netStatus.apOn) stopServer();
+  WiFi.disconnect(true);
+  if (!netStatus.apOn) WiFi.mode(WIFI_OFF);
+  netStatus.staOn = netStatus.onHotspot = false;
+  staTrying = staScanning = false;
+  netStatus.ip = netStatus.apOn ? WiFi.softAPIP().toString() : String("");
+}
+
+// Connection attempt in progress / connection dropped.
+static void serviceSta(uint32_t now) {
+  if (staScanning) {
+    const int n = WiFi.scanComplete();
+    if (n >= 0) scanDone(n, now);
+    else if (n == WIFI_SCAN_FAILED || now - staStartMs > 8000) {
+      // Scan didn't work: join by the saved name directly.
+      Serial.println("[wifi] scan failed, joining directly");
+      WiFi.scanDelete();
+      staScanning = false; staBlind = true;
+      const String& want = staTarget == STA_HOME ? settings.ssid : settings.hsSsid;
+      WiFi.begin(want.c_str(), (staTarget == STA_HOME ? settings.pass : settings.hsPass).c_str());
+      staStartMs = now;
+    }
+    return;
+  }
+  if (staTrying) {
+    uint32_t timeout = staTarget == STA_HOTSPOT ? HOTSPOT_TIMEOUT_MS : STA_TIMEOUT_MS;
+    const wl_status_t st = WiFi.status();
+    if (st == WL_CONNECTED) onStaConnected();
+    else if (now - staStartMs > timeout || st == WL_CONNECT_FAILED) {
+      // Seen in the scan but not joined: almost always the password.
+      // Not seen and not joined: off, out of range or 5 GHz.
+      attemptFailed(now, (int)st);
+    }
+  } else if (netStatus.staOn && WiFi.status() != WL_CONNECTED) {
+    const uint8_t r = lastDropReason;
+    // Common reasons: 200 = stopped hearing the network (signal, or the radio
+    // too busy with Bluetooth), 8 = the network ended it, 201 = network gone.
+    evlog("Wi-Fi: connection lost (reason %u%s)", r, r == 200 ? ", stopped hearing it" : r == 8 ? ", network ended it" :
+          r == 201 ? ", network gone" : r == 2 || r == 15 ? ", login timed out" : "");
+    staOff();
+    lastStaAttempt = now;
+    quickRetry = true;
+  } else if (netStatus.staOn && !clockValid() && netStatus.result.length() && now - staStartMs > 30000) {
+    if (netStatus.result != "joined, no internet time") evlog("Wi-Fi: joined, but no time from the internet");
+    netStatus.result = "joined, no internet time";   // connected, but NTP never answered
+  }
+}
+
+static void allOff() {
+  if (mdnsOn) { MDNS.end(); mdnsOn = false; }
+  stopServer();
+  if (netStatus.apOn) { dns.stop(); WiFi.softAPdisconnect(true); }
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  netStatus.apOn = netStatus.staOn = netStatus.onHotspot = false;
+  staTrying = staScanning = false;
+  WiFi.scanDelete();
+  netStatus.ip = "";
+}
+
+// =====================================================================
+// Public
+// =====================================================================
+bool netSetupMode() { return setupMode; }
+bool netJoining() { return staTrying; }
+void netCarOn() { hotspotUntil = millis() + HOTSPOT_CAR_MS; }
+
+String netShortText() {
+  if (netStatus.staOn) return (netStatus.onHotspot ? String("hotspot ") : String("")) + netStatus.ip;
+  if (netStatus.apOn) return netStatus.apName;
+  if (staTrying) return "joining...";
+  if (netStatus.result.length()) return netStatus.result;
+  return "off";
+}
+
+void netBegin(bool forceSetup) {
+  WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { lastDropReason = info.wifi_sta_disconnected.reason; },
+               ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+  netStatus.apName = makeApName();
+  setupMode = forceSetup;
+  if (setupMode) {
+    Serial.println("[wifi] setup mode");
+    startAp();
+    WiFi.setSleep(false);          // Bluetooth is off in setup mode: full-speed Wi-Fi
+    return;
+  }
+  if (!haveHome()) return;     // hotspot / own network are handled by netService()
+  evlog("Wi-Fi: looking for home Wi-Fi");
+  // Try home Wi-Fi once at power-on, mainly to get the date before driving off.
+  // (scan, then join: serviceSta() runs both steps). Up to ~15 s.
+  startSta(STA_HOME);
+  const uint32_t t0 = millis();
+  while (millis() - t0 < 15000 && staTrying) {
+    serviceSta(millis()); uiService(); delay(50);
+    if (staBlind) break;     // not in the scan (away from home): don't hold up the drive; retried when parked
+  }
+  if (netStatus.staOn) {
+    const uint32_t t1 = millis();
+    while (millis() - t1 < 4000 && !clockValid()) { uiService(); delay(50); }
+  } else {
+    if (staTrying) { lastFailed = STA_HOME; if (staFails < 255) staFails++; }
+    allOff();
+    lastStaAttempt = millis();
+  }
+}
+
+void netService(bool carActive) {
+  if (restartAtMs && (int32_t)(millis() - restartAtMs) > 0) ESP.restart();
+
+  if (setupMode) {
+    dns.processNextRequest();
+    server.handleClient();
+    return;
+  }
+
+  const uint32_t now = millis();
+  if (clockValid() && netStatus.result.startsWith("joined")) netStatus.result = "";
+  // Hotspot window: early in each power-on, until the clock is set, keep
+  // trying the phone hotspot (iPhone Shortcut turns it on when the phone
+  // connects to the car's Bluetooth). Allowed even while driving: it's brief.
+  const bool hotspotWindow = haveHotspot() && !clockValid() &&
+                             (now < HOTSPOT_WINDOW_MS || (int32_t)(hotspotUntil - now) > 0);
+
+  if (carActive) {
+    if (hotspotWindow) {
+      if (netStatus.apOn || ((staTrying || netStatus.staOn) && staTarget != STA_HOTSPOT)) allOff();
+      if (!netStatus.staOn && !staTrying && now - lastStaAttempt > HOTSPOT_RETRY_MS) startSta(STA_HOTSPOT);
+      serviceSta(now);
+      if (serverOn) server.handleClient();
+      return;
+    }
+    if (netStatus.apOn || netStatus.staOn || staTrying) { allOff(); evlog("Wi-Fi: off while driving"); }
+    return;
+  }
+
+  // Parked (or not driving yet).
+  // Our own network: only if the user turned it on (setup page). Wi-Fi setup
+  // mode (MENU -> Wi-Fi setup) is the other, explicit, way to get it.
+  if (settings.ownNet) startAp();
+  if (haveHome() || haveHotspot()) {
+    const uint32_t retry = quickRetry ? 3000UL : hotspotWindow ? HOTSPOT_RETRY_MS : staFails < 4 ? 20000UL : STA_RETRY_MS;
+    if (!netStatus.staOn && !staTrying && now - lastStaAttempt > retry) {
+      // Home first; the hotspot if there's no home Wi-Fi or home just failed.
+      // Away from home while looking for the hotspot: mostly the hotspot,
+      // home only every 4th try.
+      static uint8_t tries = 0;
+      tries++;
+      StaTarget t = (haveHome() && !(lastFailed == STA_HOME && haveHotspot())) ? STA_HOME : STA_HOTSPOT;
+      if (lastJoined != STA_NONE && lastFailed != lastJoined) t = lastJoined;   // back on the one we were using (e.g. after a drive)
+      if (quickRetry) { t = staTarget; quickRetry = false; }    // the network we just lost
+      if (hotspotWindow && homeAway && tries % 4 != 0) t = STA_HOTSPOT;
+      startSta(t);
+    }
+    serviceSta(now);
+  }
+
+  if (netStatus.apOn) dns.processNextRequest();
+  if (serverOn) server.handleClient();
+}

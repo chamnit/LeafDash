@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LeafDash setup</title>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:16px;max-width:520px;margin:auto;color:#222;background:#f6f7f8}
+h1{font-size:20px}label{display:block;margin:14px 0 4px;font-weight:600}
+input,select{width:100%;box-sizing:border-box;padding:9px;font-size:16px;border:1px solid #ccc;border-radius:6px}
+.hint{font-size:12px;color:#666;margin-top:3px}button{margin-top:20px;width:100%;padding:12px;font-size:16px;background:#2b6cb0;color:#fff;border:0;border-radius:8px}
+details{margin-top:16px}a{color:#2b6cb0}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}.chk,.checks label{display:flex;align-items:center;gap:8px;font-weight:400;margin:6px 0}
+.chk input,.checks input{width:auto}
+h3{font-size:16px;margin:24px 0 0;padding-top:12px;border-top:1px solid #ddd}
+#car{position:relative;width:260px;height:190px;margin:12px auto 4px}
+#body{position:absolute;left:85px;top:0;width:90px;height:190px;border:2px solid #555;border-radius:30px;box-sizing:border-box;background:#fff}
+#carFront{position:absolute;left:85px;width:90px;top:6px;text-align:center;font-size:11px;color:#888}
+.wheel{position:absolute;width:76px;height:58px;margin:0;padding:4px;border-radius:10px;background:#fff;color:#222;border:2px solid #999;font-size:20px;font-weight:600;line-height:1.1}
+.wheel small{display:block;font-size:11px;font-weight:400;color:#777}
+.wheel.pick{background:#2b6cb0;color:#fff;border-color:#2b6cb0}.wheel.pick small{color:#dde}
+.slot{display:flex;align-items:center;gap:8px;margin:4px 0}.slot span{flex:0 0 96px;font-size:14px}
+</style></head><body>
+<h1>LeafDash setup</h1>
+<p><a href="/">&larr; Trips and downloads</a></p>
+<form method="POST" action="/api/save" onsubmit="return tiresOk()">
+<label>Device name</label>
+<input name="name" id="name" maxlength="24" autocomplete="off">
+<div class="hint">Also the name of LeafDash's own Wi-Fi network, and its web address: <b id="hostShow">http://leafdash.local</b>. Leave empty for the default.</div>
+<label class="chk"><input type="checkbox" name="ownNet" id="ownNet" value="1"> Run LeafDash's own Wi-Fi network while parked</label>
+<div class="hint">Off unless you turn it on. Lets a phone connect straight to LeafDash where there's no home Wi-Fi or hotspot (http://192.168.4.1). MENU &rarr; Wi-Fi setup always opens it for setting up, whatever this says.</div>
+<label>LeafDash network password (optional)</label>
+<input name="appass" id="appass" type="password" minlength="1" maxlength="63" placeholder="8+ characters, empty = keep">
+<div class="hint" id="apHint">Stops others nearby from joining LeafDash's own network and seeing your trips. Not used in Wi-Fi setup mode (MENU &rarr; Wi-Fi setup), so you can't get locked out. Type a single - to remove it.</div>
+<h3>Wi-Fi</h3>
+<label>Home Wi-Fi network</label>
+<input name="ssid" id="ssid" list="nets" placeholder="Your home network name" autocomplete="off">
+<datalist id="nets"></datalist>
+<div class="hint" id="scanHint">Looking for networks...</div>
+<label>Wi-Fi password</label>
+<input name="pass" id="pass" type="password" placeholder="Leave empty to keep the saved one">
+<div class="hint">LeafDash uses Wi-Fi only when it's powered and not driving (car on in Park, or plugged into a USB charger indoors): to set its clock and show this page at <b class="host">http://leafdash.local</b>.</div>
+<label>Car or phone hotspot (optional)</label>
+<input name="hs" id="hs" list="nets" placeholder="e.g. My iPhone, or your car's Wi-Fi" autocomplete="off">
+<input name="hpass" id="hpass" type="password" placeholder="Hotspot password (empty = keep saved)" style="margin-top:6px">
+<div class="hint">Gives LeafDash the date and time on every drive, anywhere. Until its clock is set (the first 10 minutes after power-on, and 5 minutes after the car starts answering), LeafDash keeps looking for this hotspot, even while driving. After that, Wi-Fi is off while driving and back on in Park.
+An always-on car hotspot also works: when parked away from home Wi-Fi, LeafDash uses it, so this page is reachable at <b class="host">http://leafdash.local</b> from a phone on the same hotspot.
+For a phone on iPhone, turn the hotspot on automatically: Shortcuts &rarr; Automation &rarr; Bluetooth &rarr; your Leaf &rarr; <i>Set Personal Hotspot: On</i> (Run Immediately).</div>
+<h3>Car</h3>
+<label>Model years</label>
+<select name="gen" id="gen"><option value="0" id="genAuto">Detect automatically</option>
+<option value="1">2011-2012 (ZE0)</option><option value="2">2013-2017 (AZE0)</option><option value="3">2018-2025 (ZE1, 40 / 62 kWh)</option></select>
+<div class="hint">Leave on automatic: LeafDash tells them apart from the battery's reply. 2018 and later cars only let diagnostic requests through the OBD port, so LeafDash asks for gear, odometer and tires instead of listening for them.</div>
+<label>Battery</label>
+<select id="pack" onchange="packChange()">
+<option value="66">24 kWh (2011-2016) - 66 Ah new</option>
+<option value="79">30 kWh (2016-2017) - 79 Ah new</option>
+<option value="115">40 kWh (2018-2025) - 115 Ah new</option>
+<option value="176">62 kWh (e+, 2019-2025) - 176 Ah new</option>
+<option value="custom">Other (enter Ah)</option></select>
+<input name="ah" id="ah" type="number" step="0.1" min="10" max="300" style="margin-top:6px">
+<div class="hint">Used for the SOH estimate (capacity now / capacity new) until the battery reports its own SOH, which LeafDash reads every 10 minutes.</div>
+<label>Odometer counts in</label>
+<select name="odoU" id="odoU"><option value="0">Automatic</option><option value="2">Miles</option><option value="1">Kilometres</option></select>
+<div class="hint">Only needed if trip distances come out 1.6&times; too big or too small. On 2018+ cars LeafDash can't read the odometer's units, so set it here (miles for a US car).</div>
+<h3>Tire positions</h3>
+<div class="hint" style="margin-top:6px">After a tire rotation, 2011&ndash;2017 Leafs keep showing each pressure where that tire <i>used</i> to be. If a pressure is on the wrong wheel, <b>tap it, then tap the wheel it belongs on</b>: the two swap. Then Save.</div>
+<div id="car"><div id="body"></div>
+<button type="button" class="wheel" id="w0" style="left:0;top:18px"></button><button type="button" class="wheel" id="w1" style="right:0;top:18px"></button>
+<button type="button" class="wheel" id="w3" style="left:0;bottom:18px"></button><button type="button" class="wheel" id="w2" style="right:0;bottom:18px"></button>
+<div id="carFront">front</div></div>
+<div class="hint" id="tireMsg">Not sure which tire is which? Let a little air out of one tire and see which number drops (readings come in while driving).</div>
+<button type="button" id="tireReset" style="margin-top:8px;width:auto;padding:6px 14px;background:#718096">Reset to the car's positions</button>
+<input type="hidden" name="t0" id="t0"><input type="hidden" name="t1" id="t1"><input type="hidden" name="t2" id="t2"><input type="hidden" name="t3" id="t3">
+<h3>Screens</h3>
+<label>Main screen</label>
+<div id="slots"></div>
+<div class="hint">What each area of the main screen shows. You can also change these on the LeafDash: MENU &rarr; Main screen.</div>
+<label>Screens</label>
+<div id="cards" class="checks"></div>
+<label class="chk"><input type="checkbox" name="chg" id="chg" value="1"> Charging screen (shows by itself while charging)</label>
+<div class="hint">The LEAF screen is always on. Flip through the others with the rotary switch.</div>
+<h3>Units and display</h3>
+<label>Time zone</label>
+<select name="tz" id="tz">
+<option value="EST5EDT,M3.2.0,M11.1.0" data-iana="America/New_York America/Detroit America/Toronto America/Indiana/Indianapolis">US Eastern</option>
+<option value="CST6CDT,M3.2.0,M11.1.0" data-iana="America/Chicago America/Winnipeg">US Central</option>
+<option value="MST7MDT,M3.2.0,M11.1.0" data-iana="America/Denver America/Edmonton">US Mountain</option>
+<option value="MST7" data-iana="America/Phoenix">Arizona</option>
+<option value="PST8PDT,M3.2.0,M11.1.0" data-iana="America/Los_Angeles America/Vancouver">US Pacific</option>
+<option value="AKST9AKDT,M3.2.0,M11.1.0" data-iana="America/Anchorage">Alaska</option>
+<option value="HST10" data-iana="Pacific/Honolulu">Hawaii</option>
+<option value="GMT0BST,M3.5.0/1,M10.5.0" data-iana="Europe/London Europe/Dublin">UK / Ireland</option>
+<option value="CET-1CEST,M3.5.0,M10.5.0/3" data-iana="Europe/Paris Europe/Berlin Europe/Amsterdam Europe/Madrid Europe/Rome Europe/Oslo Europe/Stockholm">Central Europe</option>
+<option value="AEST-10AEDT,M10.1.0,M4.1.0/3" data-iana="Australia/Sydney Australia/Melbourne">Australia East</option>
+<option value="JST-9" data-iana="Asia/Tokyo">Japan</option>
+<option value="UTC0" data-iana="UTC Etc/UTC">UTC</option>
+</select>
+<div class="hint">For trip times on the LeafDash screen. Picked from your phone if it matches.</div>
+<label>Distance</label>
+<select name="distU" id="distU"><option value="0" id="distCar">Same as the car</option><option value="2">Miles</option><option value="1">Kilometres</option></select>
+<label>Temperature</label>
+<select name="tempF" id="tempF"><option value="1">Fahrenheit</option><option value="0">Celsius</option></select>
+<label>Clock</label>
+<select name="clk" id="clk"><option value="12">12-hour (8:15 PM)</option><option value="24">24-hour (20:15)</option></select>
+<label>Date</label>
+<select name="datef" id="datef"><option value="0">Month/Day/Year</option><option value="1">Day/Month/Year</option><option value="2">Year-Month-Day</option></select>
+<div class="hint">Only changes how things are shown. Trips are always stored the same way, so changing these (or the car's own units) never mixes up your log. Downloaded files always use 24-hour time and Year-Month-Day dates.</div>
+<h3>Car connection</h3>
+<label>OBD dongle</label>
+<select name="mac" id="mac" onchange="macChange()"><option value="">Automatic: first OBD dongle found, then remembered</option></select>
+<input type="hidden" name="mname" id="mname">
+<div class="hint" id="bleHint">Most people can leave this alone. LeafDash remembers the first dongle that works, so it never connects to someone else's.</div>
+<button type="submit">Save and restart</button>
+</form>
+<p><a href="/">Back to trips</a></p>
+<script>
+function $(i){return document.getElementById(i)}
+function addOpt(v,t,n){var o=document.createElement('option');o.value=v;o.textContent=t;o.dataset.name=n||'';$('mac').appendChild(o);return o}
+function macChange(){var o=$('mac').selectedOptions[0];$('mname').value=o?o.dataset.name:''}
+function tiresOk(){var u={};for(var w=0;w<4;w++)u[$('t'+w).value]=1;if(Object.keys(u).length==4)return true;
+  alert('Each tire sensor can only be on one wheel. Check the Tires section.');return false}
+function packChange(){var v=$('pack').value;if(v!='custom')$('ah').value=v;$('ah').style.display=v=='custom'?'block':'none'}
+fetch('/api/status').then(function(r){return r.json()}).then(function(j){var s=j.settings;
+  var names=['Trip','Battery','Cells','Tires','Recent trips','Health trend','Efficiency','Link'],h='';
+  names.forEach(function(n,i){h+='<label><input type="checkbox" name="c'+i+'" value="1"'+((s.cards>>i)&1?' checked':'')+'> '+n+'</label>'});
+  $('cards').innerHTML=h;$('chg').checked=!!s.chg;
+  var zone='';try{zone=Intl.DateTimeFormat().resolvedOptions().timeZone||''}catch(e){}
+  var tzSel=$('tz'),found=false;
+  for(var k=0;k<tzSel.options.length;k++){if(tzSel.options[k].value==s.tz)found=true}
+  if(s.tz&&s.tz!='UTC0'&&found)tzSel.value=s.tz;
+  else{for(var k=0;k<tzSel.options.length;k++){if((' '+tzSel.options[k].dataset.iana+' ').indexOf(' '+zone+' ')>=0){tzSel.value=tzSel.options[k].value;break}}}
+  var host='http://'+(j.net.host||'leafdash')+'.local';
+  $('ownNet').checked=!!s.ownNet;
+  $('name').value=s.name||'';$('name').placeholder=s.defName||'LeafDash';
+  $('name').oninput=function(){var v=$('name').value.trim().toLowerCase().replace(/'/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+/,'').slice(0,31).replace(/-+$/,'');$('hostShow').textContent='http://'+(v||'leafdash')+'.local'};
+  $('hostShow').textContent=host;
+  var hs=document.querySelectorAll('.host');for(var q=0;q<hs.length;q++)hs[q].textContent=host;
+  if(s.appw)$('apHint').innerHTML='A password is set. '+$('apHint').innerHTML;
+  $('ssid').value=s.ssid;$('hs').value=s.hs||'';$('tempF').value=s.tempF?'1':'0';
+  $('distU').value=String(s.distU||0);$('distCar').textContent='Same as the car (now '+(s.carU==1?'km':'miles')+')';
+  $('clk').value=s.clk24?'24':'12';$('datef').value=String(s.datef||0);
+  var slotNames=['Left upper','Left lower','Right 1','Right 2','Right 3','Right 4'],sh='';
+  slotNames.forEach(function(n,i){sh+='<div class="slot"><span>'+n+'</span><select name="s'+i+'">';
+    (s.morder||s.metrics.map(function(m,k){return k})).forEach(function(k){sh+='<option value="'+k+'"'+(s.slots[i]==k?' selected':'')+'>'+s.metrics[k]+'</option>'});sh+='</select></div>'});
+  $('slots').innerHTML=sh;$('ah').value=s.ah;
+  if(s.mac)addOpt(s.mac,(s.mname||s.mac)+' (remembered)',s.mname);
+  fetch('/api/ble').then(function(r){return r.json()}).then(function(l){
+    l.forEach(function(d){if(d.addr.toLowerCase()!=s.mac.toLowerCase())addOpt(d.addr,d.name+(d.obd?' (OBD)':'')+' signal '+d.rssi,d.name)});
+    $('mac').value=s.mac;macChange();
+    if(!l.length&&j.net.setup)$('bleHint').textContent='Bluetooth is off during setup. To pick a different dongle, use the LeafDash screen (OK button) or come back to this page with the car on in Park.';
+  });
+  $('pack').value=[66,79,115,176].indexOf(Math.round(s.ah))>=0&&Math.abs(s.ah-Math.round(s.ah))<0.01?String(Math.round(s.ah)):'custom';packChange();
+  $('gen').value=String(s.gen||0);$('genAuto').textContent='Detect automatically'+(j.car&&j.car.gen?' (now: '+j.car.genName+')':'');
+  $('odoU').value=String(s.odoU||0);
+  // Tire positions: tap a wheel, then the wheel it belongs on. m[w] = sensor shown on wheel w.
+  var posName=['front left','front right','rear right','rear left'];
+  var m=(s.tires||[0,1,2,3]).slice(), psi=(j.psi||[0,0,0,0]).slice(), pick=-1;
+  function drawTires(){for(var w=0;w<4;w++){var b=$('w'+w);
+      b.innerHTML=(psi[w]>0?psi[w].toFixed(1):'--')+'<small>'+(m[w]==w?posName[w]:'was '+posName[m[w]])+'</small>';
+      b.className='wheel'+(w==pick?' pick':'');$('t'+w).value=String(m[w])}}
+  for(var w=0;w<4;w++)(function(w){$('w'+w).onclick=function(){
+    if(pick<0){pick=w;$('tireMsg').textContent='Now tap the wheel it belongs on.'}
+    else if(pick==w){pick=-1;$('tireMsg').textContent=''}
+    else{var t=m[pick];m[pick]=m[w];m[w]=t;t=psi[pick];psi[pick]=psi[w];psi[w]=t;pick=-1;$('tireMsg').textContent='Swapped. Save to keep it.'}
+    drawTires()}})(w);
+  $('tireReset').onclick=function(){var raw=[0,0,0,0];for(var w=0;w<4;w++)raw[m[w]]=psi[w];psi=raw;m=[0,1,2,3];pick=-1;$('tireMsg').textContent='Back to the car\'s own positions. Save to keep it.';drawTires()};
+  drawTires();
+  });
+fetch('/api/scan').then(function(r){return r.json()}).then(function(l){
+  var seen={},o='';l.sort(function(a,b){return b.rssi-a.rssi}).forEach(function(n){if(n.ssid&&!seen[n.ssid]){seen[n.ssid]=1;o+='<option value="'+n.ssid.replace(/"/g,'&quot;')+'">'}});
+  $('nets').innerHTML=o;$('scanHint').textContent=l.length?'Tap the box to pick from nearby networks.':'No networks found. Type the name.'})
+  .catch(function(){$('scanHint').textContent='Type the network name.'});
+</script></body></html>

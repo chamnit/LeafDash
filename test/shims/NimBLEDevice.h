@@ -1,0 +1,20 @@
+#pragma once
+#include <Arduino.h>
+#include <string>
+#include <vector>
+#include <functional>
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(x) (void)(x)
+#define portEXIT_CRITICAL(x) (void)(x)
+struct NimBLEUUID{NimBLEUUID(){} NimBLEUUID(uint16_t){} bool operator==(const NimBLEUUID&)const{return true;} std::string toString()const{return "";}};
+struct NimBLEAddress{std::string toString()const{return "";}};
+struct NimBLEAdvertisedDevice{std::string getName()const{return "";} NimBLEAddress getAddress()const{return {};} int getRSSI()const{return 0;} bool isAdvertisingService(const NimBLEUUID&)const{return false;}};
+struct NimBLEScanResults{int getCount()const{return 0;} const NimBLEAdvertisedDevice* getDevice(int)const{return nullptr;}};
+struct NimBLEScan{void setActiveScan(bool){} void setInterval(int){} void setWindow(int){} bool start(uint32_t,bool,bool){return true;} bool isScanning(){return false;} bool stop(){return true;} NimBLEScanResults getResults(){return {};} void clearResults(){}};
+struct NimBLERemoteCharacteristic;
+typedef void(*notify_cb)(NimBLERemoteCharacteristic*,uint8_t*,size_t,bool);
+struct NimBLERemoteCharacteristic{bool canNotify(){return 1;} bool canIndicate(){return 1;} bool canWrite(){return 1;} bool canWriteNoResponse(){return 1;} NimBLEUUID getUUID(){return {};} bool subscribe(bool,notify_cb){return 1;} bool writeValue(const uint8_t*,size_t,bool){return 1;}};
+struct NimBLERemoteService{NimBLEUUID getUUID(){return {};} const std::vector<NimBLERemoteCharacteristic*>& getCharacteristics(bool){static std::vector<NimBLERemoteCharacteristic*> v;return v;}};
+struct NimBLEClient{bool isConnected(){return 1;} bool disconnect(){return 1;} void setConnectTimeout(uint32_t){} bool connect(const NimBLEAddress&){return 1;} const std::vector<NimBLERemoteService*>& getServices(bool){static std::vector<NimBLERemoteService*> v;return v;}};
+struct NimBLEDevice{static void init(const char*){} static bool deinit(bool){return true;} static NimBLEScan* getScan(){static NimBLEScan s;return &s;} static NimBLEClient* createClient(){return new NimBLEClient;} static bool deleteClient(NimBLEClient*){return true;}};

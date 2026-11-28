@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LeafDash</title>
+<style>
+:root{--mist:#E9EFEC;--panel:#F7FAF8;--ink:#1E2B30;--muted:#62737A;--line:#CBD6D2;--blue:#1D5BFF;--blue2:#A9BFFF;--green:#16936A;--amber:#C98A00;
+  --f:ui-rounded,"SF Pro Rounded","Nunito","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--mist);color:var(--ink);font:15px/1.45 var(--f);font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+main{max-width:860px;margin:0 auto;padding:18px 16px 48px}
+a{color:var(--blue)}
+button,.btn{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:6px}
+h2{font-size:22px;line-height:1.2;margin:44px 0 6px;font-weight:700;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:0 0 16px;max-width:62ch}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.setbtn{margin-left:auto;display:inline-flex;align-items:center;gap:8px;background:var(--ink);color:#fff;text-decoration:none;font-weight:600;font-size:15px;padding:9px 16px 9px 13px;border-radius:999px;white-space:nowrap}
+.top .brk{display:none}
+@media (max-width:520px){.top{flex-wrap:wrap;row-gap:6px}.top h1{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.top .setbtn{order:1}.top .brk{display:block;order:2;flex-basis:100%;height:0}.top .pill{order:3}}
+.setbtn svg{width:18px;height:18px}
+.setbtn:hover{background:#2E3B40}
+.chartctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px;color:var(--muted);font-size:14px}
+.chartctl .fitlbl{display:inline-flex;align-items:center;gap:6px;color:var(--ink);margin-left:6px}
+.chartctl select{font:inherit;color:var(--ink);background:var(--panel);border:0;border-radius:999px;padding:6px 12px}
+.top h1{font-size:20px;margin:0;font-weight:700}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:var(--panel);color:var(--muted);font-size:13px;white-space:nowrap}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--line)}
+.pill.live{color:var(--ink)}.pill.live i{background:var(--green)}
+
+/* The battery */
+.pack{background:var(--panel);border-radius:22px;padding:22px 20px 18px}
+.bat{position:relative;display:flex;align-items:center;max-width:500px}
+.cell{position:relative;flex:1;height:118px;border:3px solid var(--ink);border-radius:18px;overflow:hidden;background:#fff}
+.nub{width:12px;height:44px;margin-left:4px;background:var(--ink);border-radius:0 6px 6px 0}
+.fill{position:absolute;inset:0 auto 0 0;width:0;background:var(--blue);transition:width .9s cubic-bezier(.2,.7,.2,1)}
+.pack.off .fill{background:var(--blue2)}
+.inside{position:absolute;inset:0;display:flex;align-items:center;justify-content:space-between;padding:0 18px;pointer-events:none}
+.kwh{font-size:56px;font-weight:800;line-height:1;letter-spacing:-.02em;color:#fff;mix-blend-mode:normal}
+.kwh small{font-size:20px;font-weight:700;margin-left:4px}
+.soc{font-size:22px;font-weight:700}
+.pack .kwh.dark,.pack .soc.dark{color:var(--ink)}
+.skyline{display:flex;align-items:flex-end;gap:1px;height:46px;margin:16px 4px 4px}
+.skyline b{flex:1;background:#9FB0B6;border-radius:1px 1px 0 0;min-height:3px}
+.skyline b.low{background:var(--amber)}
+.skycap{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:13px;margin:0 4px;white-space:nowrap}
+.range{font-size:19px;font-weight:600;margin:18px 4px 0;line-height:1.3}
+.range span{color:var(--muted);font-weight:400}
+.facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px 18px;margin:16px 4px 0}
+.facts b{display:block;font-size:20px;font-weight:700}
+.facts span{color:var(--muted);font-size:13px}
+.note{color:var(--muted);font-size:13px;margin:10px 0 0}
+
+/* Period switch */
+.seg{display:inline-flex;background:var(--panel);border-radius:999px;padding:3px;margin-bottom:14px}
+.seg button{border:0;background:none;padding:6px 14px;border-radius:999px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--ink);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:18px 20px;padding:4px 0 2px;border-top:1px solid var(--line);padding-top:16px}
+.stats b{display:block;font-size:30px;font-weight:800;line-height:1.1;letter-spacing:-.01em}
+.stats span{color:var(--muted);font-size:13px}
+
+/* Charts */
+svg{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font:12px var(--f);fill:var(--muted)}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.split{display:flex;height:30px;border-radius:10px;overflow:hidden;background:var(--panel)}
+.split div{height:100%}
+.empty{color:var(--muted);background:var(--panel);border-radius:14px;padding:16px 18px;margin:0}
+
+/* Trips table */
+.tblbar{display:flex;align-items:center;gap:12px;margin:0 0 10px;flex-wrap:wrap}
+.tblbar .saved{color:var(--green);font-size:13px}
+.tw{overflow:auto;max-height:72vh;background:var(--panel);border-radius:14px;-webkit-overflow-scrolling:touch}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:14px}
+th,td{padding:8px 12px;text-align:right;white-space:nowrap;border-bottom:1px solid #E1E8E5}
+th{position:sticky;top:0;background:var(--panel);color:var(--muted);font-weight:600;font-size:13px;cursor:grab;user-select:none}
+th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--panel);z-index:1}
+th:first-child{z-index:2}
+th.drop{box-shadow:inset 3px 0 0 var(--blue)}
+th small{display:block;font-weight:400}
+tr.chg td{color:var(--muted)}
+td.good{color:var(--green);font-weight:700}td.poor{color:var(--amber);font-weight:700}
+.colpanel{background:var(--panel);border-radius:14px;padding:10px 12px;margin-bottom:12px}
+.colpanel ul{list-style:none;margin:0;padding:0;columns:2 220px;column-gap:24px}
+.colpanel li{display:flex;align-items:center;gap:8px;padding:4px 0;break-inside:avoid}
+.colpanel li label{flex:1;display:flex;gap:8px;align-items:center}
+.colpanel li button{border:0;background:#fff;border-radius:8px;width:30px;height:28px;color:var(--ink)}
+.colpanel li button:disabled{opacity:.3}
+.colpanel .row{display:flex;gap:10px;margin-top:10px}
+.small{border:0;background:var(--panel);border-radius:999px;padding:7px 14px;color:var(--ink);text-decoration:none;font-size:14px}
+.small.dark{background:var(--ink);color:#fff}
+
+/* Footer */
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.tools .btn,.tools button{border:0;text-decoration:none;background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px}
+.tools .alt{background:var(--panel);color:var(--ink)}
+details{margin-top:18px;color:var(--muted)}
+details pre{white-space:pre-wrap;font-size:12px;background:var(--panel);padding:10px 12px;border-radius:10px;color:var(--ink)}
+@media (max-width:520px){.kwh{font-size:44px}.cell{height:100px}.stats b{font-size:26px}}
+@media (prefers-reduced-motion:reduce){.fill{transition:none}}
+</style></head><body><main>
+
+<div class="top"><h1 id="name">LeafDash</h1><span class="brk"></span><span class="pill" id="pill"><i></i><span id="pillTxt">Connecting</span></span><a class="setbtn" href="/setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a></div>
+
+<section class="pack off" id="pack" aria-label="Battery">
+  <div class="bat"><div class="cell"><div class="fill" id="fill"></div>
+    <div class="inside"><div class="kwh dark" id="kwh">--</div><div class="soc dark" id="soc"></div></div></div><div class="nub"></div></div>
+  <div class="skyline" id="sky" aria-hidden="true"></div>
+  <div class="skycap" id="skycap"></div>
+  <p class="range" id="range"></p>
+  <div class="facts" id="facts"></div>
+  <p class="note" id="packNote"></p>
+</section>
+
+<h2>Your driving</h2>
+<div class="seg" role="group" aria-label="Period"><button type="button" id="p30" aria-pressed="true">Last 30 days</button><button type="button" id="pAll" aria-pressed="false">All time</button></div>
+<div class="stats" id="stats"></div>
+
+<h2>Trips</h2>
+<p class="sub">Newest first. Drag a heading to move a column, or use Columns to add, hide and reorder. LeafDash remembers your layout.</p>
+<div class="tblbar"><button type="button" class="small dark" id="colBtn" aria-expanded="false" aria-controls="colPanel">Columns</button><span class="saved" id="colSaved" role="status"></span></div>
+<div class="colpanel" id="colPanel" hidden><ul id="colList"></ul><div class="row"><button type="button" class="small" id="colReset">Back to the default columns</button></div></div>
+<div class="tw"><table id="tbl"><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
+<button type="button" class="show" id="showMore" hidden>Show more trips</button>
+
+<h2>Efficiency</h2>
+<p class="sub" id="effSub">Each dot is one drive. The line is the average of the last few.</p>
+<div id="effChart" class="chart"></div>
+
+<h2>Cold costs range</h2>
+<p class="sub" id="tempSub">Efficiency against the outside temperature, one dot per drive.</p>
+<div id="tempChart" class="chart"></div>
+
+<h2>Where the energy went</h2>
+<p class="sub" id="splitSub"></p>
+<div class="split" id="split" role="img"></div>
+<div class="legend" id="splitLegend"></div>
+
+<h2>Battery health</h2>
+<p class="sub" id="healthSub">How the battery is aging, from each drive.</p>
+<div class="chartctl"><label for="hY">Show</label><select id="hY"><option value="ah">Capacity (Ah)</option><option value="soh">SOH (%)</option><option value="hx">Hx (%)</option></select>
+<label for="hX">against</label><select id="hX"><option value="odo">Odometer</option><option value="date">Date</option><option value="trip">Trip number</option><option value="qc">Quick charges</option><option value="l12">L1/L2 charges</option><option value="out">Outside temperature</option><option value="packt">Pack temperature</option></select><label class="fitlbl"><input type="checkbox" id="hFit"> Best-fit line</label><span class="saved" id="hSaved" role="status"></span></div>
+<div id="healthChart" class="chart"></div>
+
+<h2>Your data</h2>
+<p class="sub">Every trip, in a spreadsheet file. Times are in your time zone; the raw file is in UTC for scripts.</p>
+<div class="tools"><button type="button" id="dl">Download trips</button><a class="btn alt" href="/trips.csv">Raw file (UTC)</a></div>
+<p class="note">On iPhone, downloads don't work in the Wi-Fi sign-in pop-up. Open this page in Safari instead, at <b class="host">http://leafdash.local</b> (or http://192.168.4.1 on LeafDash's own network).</p>
+<p class="note" id="info"></p>
+<details id="diagBox"><summary>Diagnostics (raw replies from the car, connection log)</summary><pre id="diag"></pre>
+<p class="note">Connection log: what LeafDash did with Bluetooth, Wi-Fi and the car, this power-on and the one before. If something didn't connect, power-cycle LeafDash and look at "Previous power-on". <a href="/events.txt">Open as text</a></p><pre id="events">Loading...</pre>
+</details>
+</main>
+<script>
+var S={},T=[],period=30,shown=50;
+function $(i){return document.getElementById(i)}
+function el(t,c,h){var e=document.createElement(t);if(c)e.className=c;if(h!==undefined)e.innerHTML=h;return e}
+function f(x,d){return (x===undefined||x===null||isNaN(x))?'--':Number(x).toFixed(d)}
+function p2(n){return (n<10?'0':'')+n}
+// Settings-driven units and formats
+function set(){return S.settings||{}}
+function du(){return set().du=='km'?'km':'mi'}
+function toU(m){return m/(du()=='km'?1000:1609.344)}
+function tC(c){return set().tempF?Math.round(c*9/5+32):Math.round(c)}
+function tUn(){return set().tempF?'°F':'°C'}
+function dt(e){return new Date(e*1000)}
+function day(e){if(!e)return 'No date';var d=dt(e),y=d.getFullYear(),m=d.getMonth()+1,a=d.getDate(),k=set().datef||0;
+  return k==1?a+'/'+m+'/'+y:k==2?y+'-'+p2(m)+'-'+p2(a):m+'/'+a+'/'+y}
+function dayShort(e){if(!e)return 'No date';var d=dt(e);if(d.getFullYear()!=new Date().getFullYear())return day(e);var m=d.getMonth()+1,a=d.getDate(),k=set().datef||0;
+  return k==1?a+'/'+m:k==2?p2(m)+'-'+p2(a):m+'/'+a}
+function hm(e){if(!e)return '';var d=dt(e),h=d.getHours(),m=p2(d.getMinutes());return set().clk24?h+':'+m:(h%12||12)+':'+m+(h<12?' AM':' PM')}
+function wday(e){return ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dt(e).getDay()]}
+function isoDay(e){if(!e)return '';var d=dt(e);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
+function isoTime(e){if(!e)return '';var d=dt(e);return p2(d.getHours())+':'+p2(d.getMinutes())}
+// Trip helpers
+function distM(t){return (t.m0>=0&&t.m1>=0&&t.m1>=t.m0)?t.m1-t.m0:null}
+function dist(t){var m=distM(t);return m===null?null:Math.round(toU(m)*10)/10}
+function odo(t){return t.m1>=0?Math.round(toU(t.m1)):null}
+function net(t){return (t.whU-t.whI)/1000}
+function eff(t){var d=dist(t),k=net(t);return (d!==null&&d>=0.5&&k>0.05)?d/k:null}
+function drives(){return T.filter(function(t){return !(t.flags&2)})}
+function inPeriod(t){if(period==0)return true;return t.start&&t.start>Date.now()/1000-period*86400}
+function wavg(list){var d=0,k=0;list.forEach(function(t){var x=dist(t);if(x!==null&&net(t)>0.05){d+=x;k+=net(t)}});return k>0?d/k:null}
+
+// ---------- Battery panel ----------
+function showPack(){
+  var s=set(),live=S.live,last=null,dr=drives();
+  for(var i=dr.length-1;i>=0;i--){if(dr[i].soc1>0){last=dr[i];break}}
+  var soc=live?S.soc:(last?last.soc1:null);
+  var kwh=live?S.kwh:(last&&last.g1?last.g1*0.08:null);
+  $('pack').className='pack'+(live?'':' off');
+  $('fill').style.width=(soc>0?Math.max(2,Math.min(100,soc)):0)+'%';
+  var k=$('kwh'),sc=$('soc');
+  k.innerHTML=kwh!==null&&kwh!==undefined?f(kwh,1)+'<small>kWh</small>':(soc?Math.round(soc)+'<small>%</small>':'--');
+  sc.textContent=soc?Math.round(soc)+'%':'';
+  k.className='kwh'+(soc>28?'':' dark');sc.className='soc'+(soc>92?'':' dark');
+  // Cell skyline
+  var sky=$('sky');sky.innerHTML='';sky.hidden=!(live&&S.cells&&S.cells.length);
+  if(live&&S.cells&&S.cells.length){
+    var c=S.cells.filter(function(v){return v>0}),mn=Math.min.apply(0,c),mx=Math.max.apply(0,c),lowI=S.cells.indexOf(mn);
+    S.cells.forEach(function(v,i){var b=el('b',i==lowI?'low':'');b.style.height=(v>0?(mx>mn?15+85*(v-mn)/(mx-mn):60):0)+'%';b.title='Cell '+(i+1)+': '+v+' mV';sky.appendChild(b)});
+    $('skycap').innerHTML='<span>Cells '+mn+'\u2013'+mx+' mV</span><span>Lowest: #'+(lowI+1)+'</span>';
+  } else $('skycap').innerHTML='';
+  // Facts row
+  var ef=wavg(dr.slice(-10)),F=[];
+  $('range').innerHTML=kwh&&ef?'About '+Math.round(kwh*ef)+' '+du()+' left <span>at your recent '+f(ef,1)+' '+du()+'/kWh</span>':'';
+  var soh=live?S.soh:(last?last.soh:null),hx=live?S.hx:(last?last.hx:null);
+  if(soh)F.push([f(soh,1)+'%','battery health (SOH)']);
+  if(hx)F.push([f(hx,1)+'%','Hx']);
+  if(live&&S.tMax!==undefined)F.push([tC(S.tMax)+tUn(),'pack temperature']);
+  if(live&&S.out!==undefined)F.push([tC(S.out)+tUn(),'outside']);
+  if(S.psiLo)F.push([Math.round(S.psiLo)+'–'+Math.round(S.psiHi),'tires, psi']);
+  if(live&&S.v12)F.push([f(S.v12,1)+' V','12V battery']);
+  $('facts').innerHTML=F.map(function(x){return '<div><b>'+x[0]+'</b><span>'+x[1]+'</span></div>'}).join('');
+  $('packNote').textContent=live?'':(last?'Car off. Showing the battery as it was after your last drive'+(last.start?', '+wday(last.start)+' '+hm(last.start):'')+'.':'Car off. The battery shows up here when the car is on and LeafDash is connected.');
+  // Status pill
+  var p=$('pill');p.className='pill'+(live?' live':'');
+  var lk=S.link||'car off';$('pillTxt').textContent=live?(S.trip&&S.trip.active&&S.kw!==undefined?'Live, '+f(S.kw,0)+' kW':'Live'):lk.charAt(0).toUpperCase()+lk.slice(1);
+  var nm=s.name||'LeafDash';$('name').textContent=nm;document.title=nm;
+  if(S.net&&S.net.host){var hs=document.querySelectorAll('.host');for(var q=0;q<hs.length;q++)hs[q].textContent='http://'+S.net.host+'.local'}
+  var t=S.time||{},src={NTP:'the internet',browser:'your phone or computer',RTC:'the clock chip'}[t.source]||t.source,st=S.store||{};
+  $('info').textContent=(t.valid?'LeafDash clock: '+day(t.now)+' '+hm(t.now)+', set from '+src+'.':'LeafDash clock not set yet: connect it to Wi-Fi or a hotspot, or keep this page open for a moment.')+
+    (st.totalKB?' Trip log: '+st.trips+' trips, '+Math.round(100*st.usedKB/st.totalKB)+'% full.':'');
+  if(S.diag)$('diag').textContent=(S.car?'Car: '+S.car.genName+(S.car.sohLbc>0?', battery SOH '+S.car.sohLbc.toFixed(2)+'%':'')+'\n':'')+
+    'Tires: '+(S.diag.tpms||'not read yet')+'\nGear: '+(S.diag.gear||'not read yet')+'\nOdometer: '+(S.diag.odo||'not read yet')+'\nSpeed: '+(S.diag.speed||'not read yet')+(S.diag.err?'\nError: '+S.diag.err:'');
+}
+
+// ---------- Stats ----------
+function showStats(){
+  var dr=drives().filter(inPeriod),T2=T.filter(inPeriod),d=0,used=0,reg=0,n=0;
+  dr.forEach(function(t){var x=dist(t);if(x!==null)d+=x;used+=t.whU/1000;reg+=t.whI/1000;n++});
+  var ef=wavg(dr),ch='--';
+  var cnt=T2.filter(function(t){return t.qc>=0&&t.l12>=0});
+  if(cnt.length>=2){var a=cnt[0],b=cnt[cnt.length-1];ch=(b.qc-a.qc)+(b.l12-a.l12)}
+  var cards=[[Math.round(d).toLocaleString(),du()+' driven'],[ef?f(ef,1):'--',du()+'/kWh on average'],[f(used-reg,0),'kWh used, after regen'],[n,n==1?'drive':'drives'],[ch,'charges']];
+  $('stats').innerHTML=cards.map(function(c){return '<div><b>'+c[0]+'</b><span>'+c[1]+'</span></div>'}).join('');
+  // Energy split
+  var clim=0,aux=0,known=0;
+  dr.forEach(function(t){if(t.clim>=0&&t.aux>=0){clim+=t.clim/1000;aux+=t.aux/1000;known+=t.whU/1000}});
+  if(known>0.5){
+    var drv=Math.max(0,known-clim-aux),parts=[['Driving',drv,'var(--blue)'],['Heat and A/C',clim,'var(--amber)'],['Lights, fans, 12V',aux,'#8FA3AA']];
+    $('split').innerHTML=parts.map(function(p){return '<div style="width:'+(100*p[1]/known)+'%;background:'+p[2]+'"></div>'}).join('');
+    $('split').setAttribute('aria-label',parts.map(function(p){return p[0]+' '+Math.round(100*p[1]/known)+'%'}).join(', '));
+    $('splitLegend').innerHTML=parts.map(function(p){return '<span><i style="background:'+p[2]+'"></i>'+p[0]+' '+Math.round(100*p[1]/known)+'%</span>'}).join('');
+    $('splitSub').textContent='Of the '+f(known,0)+' kWh that left the battery'+(reg>0.2?', regen braking put '+f(reg,1)+' kWh back ('+Math.round(100*reg/used)+'%).':'.');
+    $('split').hidden=false;
+  } else {$('split').hidden=true;$('splitLegend').innerHTML='';$('splitSub').textContent='Shows up after a few drives with the latest firmware.'}
+}
+
+// ---------- Charts (plain SVG) ----------
+function chart(box,o){
+  var W=Math.max(300,Math.round(box.clientWidth||640)),H=Math.round((o.h||220)*Math.min(1.25,Math.max(1,W/600))),L=40,R=10,Tp=12,B=26,x0=Math.min.apply(0,o.x),x1=Math.max.apply(0,o.x),y0=o.y0,y1=o.y1;
+  if(x1==x0){x0-=1;x1+=1}
+  function X(v){return L+(v-x0)/(x1-x0)*(W-L-R)}function Y(v){return Tp+(1-(v-y0)/(y1-y0))*(H-Tp-B)}
+  var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+o.label+'">';
+  var yn=o.yn||4;for(var i=0;i<=yn;i++){var v=y0+(y1-y0)*i/yn,y=Y(v);s+='<line class="grid" x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end">'+(o.yfmt?o.yfmt(v):f(v,1))+'</text>'}
+  (o.xticks||[]).forEach(function(t){s+='<text x="'+X(t[0])+'" y="'+(H-6)+'" text-anchor="middle">'+t[1]+'</text>'});
+  if(o.line){var d=o.line.map(function(p,i){return (i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)}).join('');s+='<path d="'+d+'" fill="none" stroke="'+(o.lineColor||'var(--ink)')+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'}
+  if(o.fit)s+='<line x1="'+X(o.fit[0][0]).toFixed(1)+'" y1="'+Y(o.fit[0][1]).toFixed(1)+'" x2="'+X(o.fit[1][0]).toFixed(1)+'" y2="'+Y(o.fit[1][1]).toFixed(1)+'" stroke="var(--ink)" stroke-width="2" stroke-dasharray="7 5"/>';
+  o.x.forEach(function(xv,i){if(o.y[i]===null)return;s+='<circle cx="'+X(xv).toFixed(1)+'" cy="'+Y(o.y[i]).toFixed(1)+'" r="'+(o.r||4)+'" fill="'+(o.dot||'var(--blue)')+'" fill-opacity="'+(o.op||.55)+'"><title>'+(o.tip?o.tip(i):'')+'</title></circle>'});
+  box.innerHTML=s+'</svg>';
+}
+// Y range padded and snapped to round steps, so the 4 grid lines land on tidy numbers.
+function niceRange(v,pad){var a=Math.max(0,Math.min.apply(0,v)-pad),b=Math.max.apply(0,v)+pad,st=[.1,.2,.25,.5,1,2,2.5,5,10,20,25,50,100];
+  if(b-a<.4)b=a+.4;
+  for(var k=0;k<st.length;k++)for(var n=3;n<=5;n++){var s=st[k],lo=Math.floor(a/s+1e-9)*s;if(lo+n*s>=b-1e-9)return [lo,lo+n*s,n]}
+  return [a,b,4]}
+function dateTicks(xs){var a=xs[0],b=xs[xs.length-1],t=[];for(var i=0;i<4;i++){var v=a+(b-a)*i/3;t.push([v,v>1e8?(dt(v).getMonth()+1)+'/'+dt(v).getDate():'#'+Math.round(v)])}return t}
+function showCharts(){
+  var dr=drives(),pts=dr.map(function(t,i){return {x:t.start||i,e:eff(t),t:t}}).filter(function(p){return p.e!==null});
+  if(pts.some(function(p){return !p.t.start}))pts.forEach(function(p,i){p.x=i+1});
+  if(pts.length>=3){
+    var ys=pts.map(function(p){return p.e}),r=niceRange(ys,.3),avg=[];
+    for(var i=0;i<pts.length;i++){var sl=pts.slice(Math.max(0,i-6),i+1),d=0,k=0;sl.forEach(function(p){d+=dist(p.t);k+=net(p.t)});avg.push([pts[i].x,d/k])}
+    chart($('effChart'),{x:pts.map(function(p){return p.x}),y:ys,y0:r[0],y1:r[1],yn:r[2],line:avg,xticks:dateTicks(pts.map(function(p){return p.x})),label:'Efficiency per drive',
+      tip:function(i){var t=pts[i].t;return day(t.start)+': '+f(pts[i].e,1)+' '+du()+'/kWh over '+dist(t)+' '+du()}});
+    $('effSub').textContent='Each dot is one drive, in '+du()+'/kWh. The line is the average of the last 7.';
+  } else $('effChart').innerHTML='<p class="empty">The chart starts after a few drives.</p>';
+  var tp=pts.filter(function(p){return p.t.out!==null&&p.t.out!==undefined});
+  if(tp.length>=3){
+    var xs=tp.map(function(p){return tC(p.t.out)}),ys2=tp.map(function(p){return p.e}),r2=niceRange(ys2,.3),
+        lo=Math.min.apply(0,xs),hi=Math.max.apply(0,xs),tk=[];for(var j=0;j<4;j++){var v=Math.round(lo+(hi-lo)*j/3);tk.push([v,v+tUn()])}
+    chart($('tempChart'),{x:xs,y:ys2,y0:r2[0],y1:r2[1],yn:r2[2],xticks:tk,label:'Efficiency against outside temperature',dot:'var(--ink)',op:.45,
+      tip:function(i){return xs[i]+tUn()+': '+f(ys2[i],1)+' '+du()+'/kWh'}});
+    // simple fit: how much efficiency changes per 10 degrees
+    var n=xs.length,mx=xs.reduce(function(a,b){return a+b})/n,my=ys2.reduce(function(a,b){return a+b})/n,sxy=0,sxx=0;
+    for(var q=0;q<n;q++){sxy+=(xs[q]-mx)*(ys2[q]-my);sxx+=(xs[q]-mx)*(xs[q]-mx)}
+    if(sxx>0&&hi-lo>=10){var sl10=10*sxy/sxx;$('tempSub').textContent='One dot per drive. Over your drives, every 10'+tUn()+' colder costs about '+f(Math.abs(sl10),1)+' '+du()+'/kWh ('+Math.round(100*Math.abs(sl10)/my)+'%).'}
+  } else $('tempChart').innerHTML='<p class="empty">Needs a few drives recorded with the outside temperature (firmware from November 2026 on).</p>';
+  showHealth();
+}
+// Battery health: what to show (Y) and what to plot it against (X). Saved on LeafDash.
+var HY={ah:['Capacity','Ah',function(t){return t.ah>0?t.ah:null},1],soh:['SOH','%',function(t){return t.soh>0?t.soh:null},1],hx:['Hx','%',function(t){return t.hx>0?t.hx:null},1]};
+var HX={date:['Date',function(t){return t.start||null},1],trip:['Trip number',function(t,i){return i+1},1],
+ odo:['Odometer',function(t){var o=odo(t);return o===null?null:o},1],qc:['Quick charges',function(t){return t.qc>=0?t.qc:null},1],
+ l12:['L1/L2 charges',function(t){return t.l12>=0?t.l12:null},1],out:['Outside temperature',function(t){return t.out!==null&&t.out!==undefined?tC(t.out):null},0],
+ packt:['Pack temperature',function(t){return t.tmax?tC((t.tmin+t.tmax)/2):null},0]};
+// Saved as "y,x,fit" on LeafDash (and in this browser as a backup). Default: Ah against odometer, no fit line.
+var hView={y:'ah',x:'odo',fit:false},hLoaded=false,hT;
+function viewStr(){return hView.y+','+hView.x+','+(hView.fit?'fit':'nofit')}
+function loadView(){if(hLoaded||!S.settings)return;hLoaded=true;var v=S.settings.chart||'';
+  if(!v)try{v=localStorage.getItem('ldChart')||''}catch(e){}
+  v=v.split(',');if(HY[v[0]])hView.y=v[0];if(HX[v[1]])hView.x=v[1];hView.fit=v[2]=='fit';
+  $('hY').value=hView.y;$('hX').value=hView.x;$('hFit').checked=hView.fit}
+function saveView(){$('hSaved').textContent='';try{localStorage.setItem('ldChart',viewStr())}catch(e){}clearTimeout(hT);hT=setTimeout(function(){
+  fetch('/api/chart',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'v='+viewStr()})
+   .then(function(r){$('hSaved').textContent=r.ok?'Saved':'Could not save'}).catch(function(){$('hSaved').textContent='Could not save'})},300)}
+function showHealth(){
+  loadView();
+  var yk=HY[hView.y],xk=hView.x,dr=drives(),note='';
+  // If some drives have no date (or no odometer), use trip number so none are dropped.
+  if(xk=='date'&&dr.some(function(t){return yk[2](t)!==null&&!t.start})){xk='trip';note=' Some drives have no date, so they are shown by trip number.'}
+  if(xk=='odo'&&dr.some(function(t){return yk[2](t)!==null&&odo(t)===null})){xk='trip';note=' Some drives have no odometer reading, so they are shown by trip number.'}
+  var xd=HX[xk],hp=[];
+  dr.forEach(function(t,i){var y=yk[2](t),x=xd[1](t,i);if(y!==null&&x!==null)hp.push({x:x,y:y,t:t})});
+  hp.sort(function(a,b){return a.x-b.x});
+  if(hp.length<2){$('healthChart').innerHTML='<p class="empty">Needs two drives with '+yk[0]+' and '+xd[0].toLowerCase()+'.</p>';$('healthSub').textContent='How the battery is aging, from each drive.';return}
+  var xs=hp.map(function(p){return p.x}),hy=hp.map(function(p){return p.y}),lo=xs[0],hi=xs[xs.length-1],tk,fit=null,fitTxt='';
+  if(hView.fit){var F=linFit(xs,hy);if(F){fit=[[lo,F.a+F.b*lo],[hi,F.a+F.b*hi]];
+    // slope in units people think in
+    var per=xk=='date'?[365.25*86400,'per year']:xk=='odo'?[1000,'per 1,000 '+du()]:xk=='trip'?[100,'per 100 trips']:xk=='out'||xk=='packt'?[10,'per 10'+tUn()]:[100,'per 100 charges'];
+    var sl=F.b*per[0],uu=yk[1]=='%'?' points':' Ah';
+    fitTxt=' Best fit: '+(sl>=0?'+':'\u2212')+f(Math.abs(sl),Math.abs(sl)<1?2:1)+uu+' '+per[1]+' (R\u00b2 '+f(F.r2,2)+').'}}
+  var r3=niceRange(fit?hy.concat([fit[0][1],fit[1][1]]):hy,hView.y=='ah'?.2:.3);
+  if(xk=='date')tk=dateTicks(xs);
+  else {tk=[];for(var j=0;j<4;j++){var v=lo+(hi-lo)*j/3;tk.push([v,(xk=='odo'?Math.round(v).toLocaleString():xk=='trip'?'#'+Math.round(v):Math.round(v))+(xk=='out'||xk=='packt'?tUn():'')])}}
+  var xlab=function(p){return xk=='date'?day(p.t.start):xk=='trip'?'Trip '+p.t.id:xk=='odo'?Math.round(p.x).toLocaleString()+' '+du():xk=='out'||xk=='packt'?p.x+tUn():p.x+' '+xd[0].toLowerCase()};
+  chart($('healthChart'),{x:xs,y:hy,r:xd[2]&&!fit?2.5:3.5,y0:r3[0],y1:r3[1],yn:r3[2],line:xd[2]&&!fit?hp.map(function(p){return [p.x,p.y]}):null,fit:fit,lineColor:'var(--green)',dot:'var(--green)',op:.6,
+    xticks:tk,label:yk[0]+' against '+xd[0].toLowerCase(),yfmt:function(v){return f(v,1)},h:200,tip:function(i){return xlab(hp[i])+': '+f(hy[i],1)+' '+yk[1]}});
+  var byT=hp.slice().sort(function(a,b){return (a.t.start||a.t.id)-(b.t.start||b.t.id)}),a=byT[0],b=byT[byT.length-1],ch=b.y-a.y,u=yk[1]=='%'?' points':' Ah';
+  $('healthSub').textContent=yk[0]+' from each drive, against '+xd[0].toLowerCase()+'. Latest '+f(b.y,1)+(yk[1]=='%'?'%':' Ah')+', '+(ch>=0?'up ':'down ')+f(Math.abs(ch),1)+u+' since '+(a.t.start?day(a.t.start):'your first logged drive')+'.'+fitTxt+note;
+}
+// Least-squares straight line y = a + b*x, with R squared.
+function linFit(x,y){var n=x.length;if(n<3)return null;var mx=0,my=0,i;for(i=0;i<n;i++){mx+=x[i];my+=y[i]}mx/=n;my/=n;
+  var sxx=0,sxy=0,syy=0;for(i=0;i<n;i++){var dx=x[i]-mx,dy=y[i]-my;sxx+=dx*dx;sxy+=dx*dy;syy+=dy*dy}
+  if(sxx<=0)return null;var b=sxy/sxx;return {a:my-b*mx,b:b,r2:syy>0?sxy*sxy/(sxx*syy):1}}
+
+// ---------- Trips table ----------
+// Every recorded field as a column: key, heading, unit line, value.
+function eu(){return du()+'/kWh'}
+var COLS=[
+ ['date','Date','',function(t){return t.start?wday(t.start)+' '+dayShort(t.start):'Trip '+t.id}],
+ ['time','Start','',function(t){return t.start?hm(t.start):''}],
+ ['dist','Distance',function(){return du()},function(t){return t.flags&2?'Charging':(dist(t)!==null?f(dist(t),1):'')}],
+ ['eff','Efficiency',eu,function(t){var e=eff(t);return e?f(e,1):''}],
+ ['net','Used','kWh',function(t){return t.flags&2?'+'+f(-net(t),1):f(net(t),2)}],
+ ['out','Energy out','kWh',function(t){return f(t.whU/1000,2)}],
+ ['regen','Regen','kWh',function(t){return f(t.whI/1000,2)}],
+ ['hvac','Heat & A/C','kWh',function(t){return t.clim>=0?f(t.clim/1000,2):''}],
+ ['aux','Accessories','kWh',function(t){return t.aux>=0?f(t.aux/1000,2):''}],
+ ['outside','Outside',tUn,function(t){return t.out!==null&&t.out!==undefined?tC(t.out):''}],
+ ['dur','Time on','min',function(t){return Math.round(t.dur/60)}],
+ ['drive','Driving','min',function(t){return t.drv>=0?Math.round(t.drv/60):''}],
+ ['soc','Charge','%',function(t){return t.soc0>0?Math.round(t.soc0)+'–'+Math.round(t.soc1):''}],
+ ['gids','GIDs','',function(t){return t.g0&&t.g1?t.g0+'–'+t.g1:''}],
+ ['packt','Pack temp',tUn,function(t){return t.tmax?tC(t.tmin)+'–'+tC(t.tmax):''}],
+ ['peak','Peak power','kW',function(t){return t.pk!==null&&t.pk!==undefined?f(t.pk,0):''}],
+ ['peakr','Peak regen','kW',function(t){return t.pk!==null&&t.pk!==undefined?f(t.pr,0):''}],
+ ['packv','Pack volts','V',function(t){return t.pv0?f(t.pv0,0)+'–'+f(t.pv1,0):''}],
+ ['packvmin','Lowest pack','V',function(t){return t.pvm?f(t.pvm,0):''}],
+ ['spread','Cell spread','mV',function(t){return t.cd>=0?t.cd:''}],
+ ['lowcell','Lowest cell','mV',function(t){return t.cl?t.cl:''}],
+ ['lowcellno','Lowest cell','#',function(t){return t.cn?t.cn:''}],
+ ['tires','Tires at start','psi',function(t){return t.plo?Math.round(t.plo)+'–'+Math.round(t.phi):''}],
+ ['v12','12V lowest','V',function(t){return t.v12?f(t.v12,2):''}],
+ ['ah','Capacity','Ah',function(t){return t.ah?f(t.ah,2):''}],
+ ['hx','Hx','%',function(t){return t.hx?f(t.hx,1):''}],
+ ['soh','SOH','%',function(t){return t.soh?f(t.soh,1):''}],
+ ['qc','Quick charges','total',function(t){return t.qc>=0?t.qc:''}],
+ ['l12','L1/L2 charges','total',function(t){return t.l12>=0?t.l12:''}],
+ ['odo','Odometer',function(){return du()},function(t){return odo(t)!==null?odo(t).toLocaleString():''}],
+ ['cov','Data','%',function(t){return t.cov>=0?t.cov:''}],
+ ['id','Trip','#',function(t){return t.id}]
+];
+var DEFAULT_COLS=['date','time','dist','eff','net','regen','hvac','outside','dur','soc','tires','ah'];
+var cols=DEFAULT_COLS.slice(),colsLoaded=false;
+function colDef(k){for(var i=0;i<COLS.length;i++)if(COLS[i][0]==k)return COLS[i];return null}
+function unitOf(c){return typeof c[2]=='function'?c[2]():c[2]}
+function loadCols(){if(colsLoaded||!S.settings)return;colsLoaded=true;var v=(S.settings.cols||'').split(',').filter(colDef);if(v.length)cols=v}
+var saveT;
+function saveCols(){$('colSaved').textContent='';clearTimeout(saveT);saveT=setTimeout(function(){
+  fetch('/api/cols',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'v='+encodeURIComponent(cols.join(','))})
+   .then(function(r){$('colSaved').textContent=r.ok?'Layout saved':'Could not save the layout'}).catch(function(){$('colSaved').textContent='Could not save the layout'})},400)}
+function moveCol(k,to){var i=cols.indexOf(k);if(i<0||to<0||to>=cols.length||i==to)return;cols.splice(i,1);cols.splice(to,0,k);showTrips();showColList();saveCols()}
+function showTrips(){
+  loadCols();
+  var head=$('thead'),body=$('tbody'),list=T.slice().reverse(),avg=wavg(drives().slice(-30));
+  head.innerHTML='';
+  cols.forEach(function(k,i){var c=colDef(k),th=el('th','',c[1]+(unitOf(c)?'<small>'+unitOf(c)+'</small>':''));th.draggable=true;th.title='Drag to move';
+    th.ondragstart=function(e){e.dataTransfer.setData('text/plain',k);e.dataTransfer.effectAllowed='move'};
+    th.ondragover=function(e){e.preventDefault();th.classList.add('drop')};th.ondragleave=function(){th.classList.remove('drop')};
+    th.ondrop=function(e){e.preventDefault();th.classList.remove('drop');moveCol(e.dataTransfer.getData('text/plain'),i)};
+    head.appendChild(th)});
+  var rows=list.slice(0,shown).map(function(t){var e=eff(t),cls=e&&avg?(e>=avg*1.08?'good':e<=avg*0.92?'poor':''):'';
+    return '<tr'+(t.flags&2?' class="chg"':'')+'>'+cols.map(function(k){var v=colDef(k)[3](t);return '<td'+(k=='eff'&&cls?' class="'+cls+'"':'')+'>'+v+'</td>'}).join('')+'</tr>'});
+  body.innerHTML=rows.join('')||'<tr><td colspan="'+cols.length+'">No trips yet. Drive somewhere and they show up here.</td></tr>';
+  $('showMore').hidden=list.length<=shown;
+}
+function showColList(){
+  var ul=$('colList');ul.innerHTML='';
+  var order=cols.concat(COLS.map(function(c){return c[0]}).filter(function(k){return cols.indexOf(k)<0}));
+  order.forEach(function(k){var c=colDef(k),on=cols.indexOf(k)>=0,i=cols.indexOf(k),li=el('li');
+    var nm=c[1]+(unitOf(c)?' ('+unitOf(c)+')':'');
+    li.innerHTML='<label><input type="checkbox"'+(on?' checked':'')+(k=='date'?' disabled':'')+'> '+nm+'</label>'+
+      '<button type="button" aria-label="Move '+c[1]+' left"'+(on&&i>0?'':' disabled')+'>↑</button><button type="button" aria-label="Move '+c[1]+' right"'+(on&&i<cols.length-1?'':' disabled')+'>↓</button>';
+    var cb=li.querySelector('input'),bs=li.querySelectorAll('button');
+    cb.onchange=function(){if(cb.checked)cols.push(k);else cols.splice(cols.indexOf(k),1);showTrips();showColList();saveCols()};
+    bs[0].onclick=function(){moveCol(k,cols.indexOf(k)-1)};bs[1].onclick=function(){moveCol(k,cols.indexOf(k)+1)};
+    ul.appendChild(li)});
+}
+
+function showAll(){showPack();showStats();showCharts();showTrips()}
+
+// ---------- Download ----------
+function exportLocal(){
+  var F=set().tempF,u=F?'f':'c',b=function(ok,v){return ok?v:''},k=function(wh){return wh>=0?(wh/1000).toFixed(2):''},v1=function(x){return x?x.toFixed(1):''};
+  var h='trip,date,time,duration_min,drive_min,odometer,distance,units,kwh_used,kwh_in,kwh_net,efficiency,climate_kwh,aux_kwh,gids_start,gids_end,'+
+    'peak_kw,peak_regen_kw,pack_v_start,pack_v_end,pack_v_min,outside_temp_'+u+',pack_temp_min_'+u+',pack_temp_max_'+u+','+
+    'cell_spread_mv,lowest_cell_mv,lowest_cell_no,tire_start_low_psi,tire_start_high_psi,low_12v,ah,hx,soh,quick_charges,l1l2_charges,coverage_pct,fw\n';
+  drives().forEach(function(t){var d=dist(t),e=eff(t),tp=t.tmin||t.tmax,pk=t.pk!==null&&t.pk!==undefined;
+    h+=[t.id,isoDay(t.start),isoTime(t.start),(t.dur/60).toFixed(1),b(t.drv>=0,(t.drv/60).toFixed(1)),b(odo(t)!==null,odo(t)),d!==null?d:'',du(),
+    (t.whU/1000).toFixed(2),(t.whI/1000).toFixed(2),net(t).toFixed(2),e?e.toFixed(2):'',k(t.clim),k(t.aux),b(t.g0,t.g0),b(t.g1,t.g1),
+    b(pk,t.pk),b(pk,t.pr),v1(t.pv0),v1(t.pv1),v1(t.pvm),
+    b(t.out!==null&&t.out!==undefined,tC(t.out)),b(tp,tC(t.tmin)),b(tp,tC(t.tmax)),b(t.cd>=0,t.cd),b(t.cl,t.cl),b(t.cn,t.cn),
+    b(t.plo,t.plo),b(t.phi,t.phi),b(t.v12,t.v12),b(t.ah,t.ah),b(t.hx,t.hx),b(t.soh,t.soh),b(t.qc>=0,t.qc),b(t.l12>=0,t.l12),
+    b(t.cov>=0,t.cov),b(t.fw,t.fw)].join(',')+'\n'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([h],{type:'text/csv'}));a.download='leafdash_trips.csv';a.click();
+}
+
+// ---------- Wiring ----------
+$('p30').onclick=function(){period=30;$('p30').setAttribute('aria-pressed','true');$('pAll').setAttribute('aria-pressed','false');showStats()};
+$('pAll').onclick=function(){period=0;$('pAll').setAttribute('aria-pressed','true');$('p30').setAttribute('aria-pressed','false');showStats()};
+$('diagBox').addEventListener('toggle',function(){if(!this.open)return;fetch('/events.txt').then(function(r){return r.text()}).then(function(t){$('events').textContent=t}).catch(function(){$('events').textContent='Could not load the log.'})});
+$('showMore').onclick=function(){shown+=50;showTrips()};
+$('colBtn').onclick=function(){var p=$('colPanel'),o=p.hidden;p.hidden=!o;$('colBtn').setAttribute('aria-expanded',o?'true':'false');if(o)showColList()};
+$('hY').onchange=function(){hView.y=this.value;showHealth();saveView()};
+$('hX').onchange=function(){hView.x=this.value;showHealth();saveView()};
+$('hFit').onchange=function(){hView.fit=this.checked;showHealth();saveView()};
+$('colReset').onclick=function(){cols=DEFAULT_COLS.slice();showTrips();showColList();saveCols()};
+$('dl').onclick=exportLocal;
+var rT;window.addEventListener('resize',function(){clearTimeout(rT);rT=setTimeout(function(){if(T.length)showCharts()},200)});
+var tripCount=-1;
+function load(){
+  fetch('/api/status').then(function(r){return r.json()}).then(function(j){S=j;showPack();
+    var n=S.store?S.store.trips:0;if(n!==tripCount){tripCount=n;return fetch('/api/trips').then(function(r){return r.json()}).then(function(t){T=t;showAll()})}
+  }).catch(function(){$('pill').className='pill';$('pillTxt').textContent='LeafDash not reachable'});
+}
+fetch('/api/time?epoch='+Math.floor(Date.now()/1000)).then(load,load);
+setInterval(load,5000);
+</script></body></html>
