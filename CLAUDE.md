@@ -11,6 +11,7 @@ pio run -e crowpanel213              # main target (CrowPanel e-paper)
 pio run -e crowpanel213 -t upload
 pio run -e esp32dev                  # second target: ESP32 dev board + 128x64 OLED (ui_oled.cpp)
 pio device monitor                   # 115200 baud
+python3 tools/release.py             # both boards -> release/*-full.bin (at 0x0) and *-update.bin (at app offset)
 
 make -C test                         # sources compile against host shims + distance simulation
 make -C test ui                      # e-paper layout test (overlaps/clipping); needs .pio libdeps (run pio once)

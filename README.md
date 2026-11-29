@@ -68,7 +68,7 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 
 ## Quick start
 
-1. **Flash it.** With PlatformIO: `pio run -e crowpanel213 -t upload` (or `-e esp32dev`). Libraries install automatically.
+1. **Flash it.** With PlatformIO: `pio run -e crowpanel213 -t upload` (or `-e esp32dev`). Libraries install automatically. Or flash a ready-made file from your web browser (see "Flashing from a web browser").
 2. **Plug in the dongle** and power LeafDash from a USB port or 12V USB adapter in the car. If Leaf Spy is open and connected to the dongle, close it: a BLE dongle takes one connection at a time.
 3. **Set it up from your phone** (once, with the car parked):
    - On the LeafDash press **MENU → Wi-Fi setup** (or hold MENU for 5 s). It restarts into setup mode and shows a Wi-Fi network name, **LeafDash-XXXX**. Join it from your phone (no password).
@@ -313,6 +313,17 @@ Each partial piece is capped at one mile, so the result is never further off tha
 ## Running on a battery
 
 Not needed: trips are saved when you shift into Park. The CrowPanel does have a battery connector, but the board can't measure the battery or tell when USB power is gone, and lithium cells don't like a hot parked car.
+
+## Flashing from a web browser
+
+`python3 tools/release.py` builds both boards and puts two files per board in `release/` (it needs PlatformIO and esptool):
+
+- `leafdash-<board>-full.bin`: everything. Write it at **0x0**. Use it the first time. It clears saved settings (Wi-Fi, dongle, units) but keeps your trips.
+- `leafdash-<board>-update.bin`: the app only. Write it at **0x10000**. Keeps settings and trips.
+
+To flash: open the [online ESP flasher](https://espressif.github.io/esptool-js/) in Chrome or Edge (Safari and Firefox can't talk to USB devices), plug in the board, click **Connect**, pick its port, enter the address, choose the file, and click **Program**. Then press reset. Don't tick "Erase flash": that deletes your trips.
+
+From a terminal instead: `esptool write-flash 0x0 release/leafdash-crowpanel213-full.bin`.
 
 ## Flashing with the Arduino IDE
 
