@@ -15,6 +15,7 @@ MemFS g_fs;
 #include "clock.h"
 #include "units.h"
 #include "evlog.h"
+#include <functional>
 void evlog(const char*,...){}
 void settingsSave(){}
 LeafData leaf; LinkState linkState = LINK_RUN; uint8_t failsInRow = 0; uint32_t lastReplyAt = 0;
@@ -42,6 +43,29 @@ static double drive(double odo0, std::vector<Leg> legs, bool accOn){
   if(!quiet)printf("  true %.2f mi, odometer alone %d mi, estimate %.2f mi (error %+.2f)\n", truth,(int)odo-(int)odo0, m/1609.344, m/1609.344-truth);
   lastErr=m/1609.344-truth; lastOdoErr=((int)odo-(int)odo0)-truth;
   return odo;
+}
+
+// Energy counting: one trip of n seconds; f(t, kw, g1, g2, mv) sets this
+// second's power, whether group 1 / group 2 arrived, and whether in Drive.
+// Returns the trip's saved record (as last written: no clean end unless asked).
+static TripRec energyTrip(int n, std::function<void(int,double&,bool&,bool&,bool&)> f, double& trueOut, double& trueIn, bool end=true){
+  trueOut=trueIn=0; leaf.socPct=80; leaf.packV=370; leaf.accAt=0; leaf.g1=leaf.g2=true; leaf.g1At=leaf.g2At=g_ms;
+  for(int t=0;t<n;t++){
+    g_ms+=1000; double kw=0; bool g1=true,g2=true,mv=true; f(t,kw,g1,g2,mv);
+    if(kw>0) trueOut+=kw*1000/3600; else trueIn+=-kw*1000/3600;
+    if(g2) leaf.g2At=g_ms;
+    if(g1){ leaf.g1At=g_ms; leaf.currentA=kw*1000/370; }
+    failsInRow=0; tripUpdate();
+    if(tripWantsOdometer()) tripOdometer(true,30000+t/60,ODO_MI);
+    if(tripWantsGear()) tripGear(mv?GEAR_DRIVE:GEAR_PARK);
+  }
+  if(end){ leaf.g1=false; for(int i=0;i<60;i++){ g_ms+=1000; failsInRow=5; tripUpdate(); } leaf.g1=true; }
+  TripRec r; storageReadTrip(storageTripCount()-1,r); return r;
+}
+static int bad=0;
+static void expect(const char* what, double got, double want, double tolPct){
+  const bool ok=fabs(got-want)<=want*tolPct/100+1; if(!ok) bad++;
+  printf("  %s: %.0f Wh (expected %.0f) %s\n", what, got, want, ok?"ok":"WRONG");
 }
 int main(){
   LittleFS.begin(true); settings.newPackAh=79; settings.carUnits=ODO_MI;
@@ -74,4 +98,19 @@ int main(){
     o=drive(o+(rand()%100)/100.0,L,true); se+=lastErr*lastErr; so+=lastOdoErr*lastOdoErr; if(fabs(lastErr)>mx)mx=fabs(lastErr);}
   printf("same, 30%% of speed readings missed: typical %.3f mi, worst %.2f\n",sqrt(se/N),mx); quiet=false; lossPct=0; SPD=false;
   puts("city, no accessory readings (stops count as rolling):"); o=drive(o+0.77,{{120,30},{60,0},{300,35},{45,0},{240,40},{90,0},{200,25},{30,0}},false);
+  puts("--- energy counting ---");
+  double to,ti; TripRec r;
+  r=energyTrip(600,[](int t,double& kw,bool&,bool& g2,bool&){ kw=20; g2=(t%5==0)&&!(t>200&&t<290); },to,ti);
+  expect("20 kW for 10 min, pack voltage missing for 90 s", r.whUsed, to, 2);
+  r=energyTrip(600,[](int t,double& kw,bool& g1,bool&,bool&){ kw=15+5*sin(t/30.0); g1=!(t>100&&t<220)||t%12==0; },to,ti);
+  expect("readings 12 s apart for 2 min", r.whUsed, to, 2);
+  r=energyTrip(600,[](int t,double& kw,bool&,bool&,bool&){ kw=(t%2)?12:-8; },to,ti);
+  expect("power swinging out/regen every second: out", r.whUsed, to, 3);
+  expect("power swinging out/regen every second: regen", r.whIn, ti, 3);
+  puts("switched off in Drive after a stop:");
+  r=energyTrip(400,[](int t,double& kw,bool&,bool&,bool& mv){ mv=true; kw = t<300 ? 18 : 0.4; },to,ti,false);
+  printf("  last save covers %u s of the 400 s trip (stop began at 300 s) %s\n",(unsigned)r.durationS, r.durationS>=300?"ok":"WRONG");
+  if(r.durationS<300) bad++;
+  tripEnd();
+  if(bad){ printf("%d energy check(s) failed\n",bad); return 1; }
 }

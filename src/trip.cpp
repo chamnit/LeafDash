@@ -19,13 +19,15 @@ static uint32_t odoNow = ODO_NONE;
 static uint8_t gearFails = 0;
 static bool wasMoving = false;         // seen in Drive/Reverse since the last Park
 static bool parkSavePending = false;   // save again once the odometer is read
-static uint32_t idleSince = 0;         // fallback stop detection (gear unreadable)
-static bool idleSaved = true;
 static uint32_t lastAccSeen = 0, lastOutsideSeen = 0;
 static float climateWh = 0, auxWh = 0;
 static float outsideSum = 0; static uint32_t outsideN = 0;
 static bool accSeen = false;
 static uint32_t coveredMs = 0, driveMs = 0, lastG2Seen = 0;
+
+static const uint32_t GAP_BRIDGE_MS = 30000;
+static uint32_t stopSince = 0;         // in Drive but not moving (a light, a drive-thru), since
+static bool stopSaved = true;          // saved during this stop already
 
 // Finer distance. The odometer only steps once per mile (or km), so on its
 // own a trip's distance is off by up to a whole unit at each end. We know
@@ -183,8 +185,16 @@ static const uint32_t END_AFTER_MS = 45000;               // car silent this lon
 
 static bool gearReadable() { return gearFails < 3; }
 
+// Pack voltage comes from group 2, a long reply that's the first to go
+// missing when the radio is busy (Wi-Fi joining). Current comes every second
+// from group 1. Pack voltage moves slowly, so a reading up to 2 minutes old is
+// fine for energy; treating a missing one as "0 kW" undercounted the energy
+// and made efficiency look too good.
+static const uint32_t PACKV_MAX_AGE_MS = 120000;
+static bool packVoltsOk() { return leaf.g2 && leaf.packV > 100 && millis() - leaf.g2At < PACKV_MAX_AGE_MS; }
+
 static float powerKw() {
-  if (!fresh(leaf.g2, leaf.g2At) || leaf.packV <= 0) return 0;
+  if (!packVoltsOk()) return 0;
   return leaf.packV * leaf.currentA / 1000.0f;   // + = out of pack
 }
 
@@ -281,7 +291,7 @@ static void start() {
   lastRaw = 0; lastSpdMs = millis(); lastSpdTry = 0; spdSeen = false; spdFails = 0;
   prevKM = ODO_NONE; kSum = kSqSum = 0; kN = 0;
   wasMoving = parkSavePending = false;
-  idleSince = 0; idleSaved = true;
+  stopSince = 0; stopSaved = true;
   lastAccSeen = leaf.accAt; lastOutsideSeen = leaf.outsideAt;
   climateWh = auxWh = 0; accSeen = false;
   coveredMs = driveMs = 0; lastG2Seen = leaf.g2At;
@@ -300,14 +310,31 @@ void tripBegin() {
   } else {
     r.flags |= TRIP_COMPLETE;
     storageWriteTrip(n - 1, r);
-    Serial.printf("[trip] %u closed at boot\n", (unsigned)r.id);
+    // Not parked at the end: the car was switched off in Drive (or the power
+    // cut out). The trip is kept as of its last save (last stop, or backup).
+    if (r.flags & TRIP_PARKED) Serial.printf("[trip] %u closed at boot\n", (unsigned)r.id);
+    else evlog("trip %u: switched off without Park; kept as of its last save", (unsigned)r.id);
   }
 }
 
-void tripEnd() {
+bool tripGidKwh(float& kwh) {
+  if (!tripLive.active || !rec.gidStart || !leaf.gids || millis() - leaf.gidsAt > 60000) return false;
+  const int used = (int)rec.gidStart - (int)leaf.gids;
+  if (used < GID_MIN_USED) return false;
+  kwh = used * WH_PER_GID / 1000.0f;
+  return true;
+}
+
+void tripNew() {
+  if (!tripLive.active || tripLive.moving) return;
+  evlog("trip %u: ended by hand, new trip starts", (unsigned)rec.id);
+  tripEnd("new trip");               // the next reading starts the new one
+}
+
+void tripEnd(const char* why) {
   if (!tripLive.active) return;
   rec.flags |= TRIP_COMPLETE;
-  save("car off");
+  save(why);
   tripLive.active = false;
   tripLive.moving = false;
   wantOdo = false;
@@ -371,9 +398,13 @@ void tripUpdate() {
   // New group-1 reading: integrate energy, track temperatures.
   if (leaf.g1At != lastG1Seen) {
     float kw = powerKw();
-    if (lastG1Seen && leaf.g1At - lastG1Seen < 10000) {
+    // Energy since the last reading: this power over the time since then. A
+    // gap of up to 30 s (dongle busy, radio shared with Wi-Fi) is bridged
+    // that way (it used to be dropped past 10 s); longer gaps are left out
+    // and show up as lower "coverage".
+    if (lastG1Seen && leaf.g1At - lastG1Seen < GAP_BRIDGE_MS && packVoltsOk()) {
       const uint32_t gap = leaf.g1At - lastG1Seen;
-      float hours = gap / 3600000.0f;
+      const float hours = gap / 3600000.0f;
       if (kw > 0) tripLive.whUsed += kw * 1000 * hours;
       else        tripLive.whIn   += -kw * 1000 * hours;
       coveredMs += gap;                            // energy counted for this stretch
@@ -428,13 +459,20 @@ void tripUpdate() {
       if (leaf.tMax > rec.tMax) rec.tMax = leaf.tMax;
     }
 
-    // Fallback only when the gear can't be read: save once per stop
-    // (power near zero for 5 s after driving).
-    if (!gearReadable()) {
-      if (fabsf(kw) >= 1.0f) { idleSince = 0; idleSaved = false; }
-      else if (!idleSaved) {
-        if (!idleSince) idleSince = now;
-        else if (now - idleSince >= 5000) { idleSaved = true; save("stopped"); wantOdo = true; }
+    // Save once per stop while still in Drive (a light, a drive-thru), after
+    // 5 s standing still. If the car is then switched off without Park, the
+    // trip is already saved up to that stop. Standing still = wheel speed 0
+    // if we have it, else the motor's share of the power near zero, else (no
+    // accessory readings) all power near zero.
+    if (tripLive.moving) {
+      bool still;
+      if (tripLive.speedKmh >= 0 && now - tripLive.speedAt < 6000) still = tripLive.speedKmh < 1;
+      else if (leaf.accAt && now - leaf.accAt < 15000) still = !rolling(kw, now);
+      else still = fabsf(kw) < 1.0f;
+      if (!still) { stopSince = 0; stopSaved = false; }
+      else if (!stopSaved) {
+        if (!stopSince) stopSince = now;
+        else if (now - stopSince >= 5000) { stopSaved = true; save("stopped"); wantOdo = true; }
       }
     }
   }

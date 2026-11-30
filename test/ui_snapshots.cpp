@@ -25,6 +25,8 @@ int tripSegments(float* out, int max){ int n=std::min(nS,max); for(int i=0;i<n;i
 uint32_t tripSegmentCount(){ return nS; }
 void settingsSwapTires(uint8_t a, uint8_t b){ std::swap(settings.tireMap[a],settings.tireMap[b]); }
 void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
+static float GIDKWH=3.4f; bool netJoining(){return false;} void netRetry(){} void tripNew(){} void tripEnd(const char*){}
+bool tripGidKwh(float& k){ k=GIDKWH; return GIDKWH>0; }
 
 static int problems=0; static int shot=0;
 static void snap(const char* f){ FILE*o=fopen(f,"w"); fprintf(o,"P1\n%d %d\n",W,H); for(int y=0;y<H;y++){for(int x=0;x<W;x++) fprintf(o,"%d ",cv.getPixel(x,y)?1:0); fprintf(o,"\n");} fclose(o);} static std::set<std::string> seenMsg;
@@ -61,7 +63,7 @@ int main(){
   lastReplyAt=millis();
   live(18.2);
   uint8_t d6[6]={M_KWH,M_SOC,M_SOH,M_HX,M_TEMP,M_TIRES}; memcpy(settings.slots,d6,6);
-  struct { Page p; const char* f; } pages[]={{PAGE_MAIN,"main"},{PAGE_TRIP,"trip"},{PAGE_EFF,"efficiency"},{PAGE_CELLS,"cells"},{PAGE_TIRES,"tires"},{PAGE_TRIPS,"recent"},{PAGE_TREND,"trend"},{PAGE_LINK,"link"}};
+  struct { Page p; const char* f; } pages[]={{PAGE_MAIN,"main"},{PAGE_TRIP,"trip"},{PAGE_EFF,"efficiency"},{PAGE_DETAIL,"battery"},{PAGE_CELLS,"cells"},{PAGE_TIRES,"tires"},{PAGE_TRIPS,"recent"},{PAGE_TREND,"trend"},{PAGE_LINK,"link"}};
   for(auto& pg:pages){ live(18.2); page=pg.p; render(MODE_DATA); char f[64]; snprintf(f,64,"screen_%s.pbm",pg.f); snap(f); }
   { uint8_t a[6]={M_KWH,M_TRIPDIST,M_TIME,M_DATE,M_TRIPKWH,M_SPEED}; memcpy(settings.slots,a,6); live(18.2); page=PAGE_MAIN; render(MODE_DATA); snap("screen_main_trip.pbm"); memcpy(settings.slots,d6,6); }
   tripLive.moving=false; tripLive.savedInPark=true; live(0.4); render(MODE_SAVED); snap("screen_saved.pbm");

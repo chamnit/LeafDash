@@ -66,5 +66,13 @@ enum : int8_t { GEAR_UNKNOWN = -2, GEAR_REVERSE = -1, GEAR_PARK = 0, GEAR_DRIVE 
 bool tripWantsGear();
 void tripGear(int8_t gear);
 
-// Close the current trip now (car off while still powered).
-void tripEnd();
+// Close the current trip now (car off while still powered, or before a restart).
+void tripEnd(const char* why = "car off");
+
+// In Park: end this trip and start a new one right away (MENU -> New trip).
+void tripNew();
+
+// Energy this trip by the car's own meter (GIDs, ~80 Wh each), for a second
+// efficiency figure like Leaf Spy's. False until at least GID_MIN_USED are used.
+static const int GID_MIN_USED = 10;
+bool tripGidKwh(float& kwh);

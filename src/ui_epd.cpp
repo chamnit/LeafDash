@@ -263,7 +263,7 @@ static bool forceFull = false;
 //   MENU    on-device settings
 //   CHARGE  shown by itself while charging (if turned on)
 enum Mode : uint8_t { MODE_DATA, MODE_SAVED, MODE_STATUS, MODE_PICKER, MODE_SETUP, MODE_MENU, MODE_CHARGE };
-enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_TIRES };
+enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_TIRES, MENU_SETUP };
 static MenuLevel menu = MENU_NONE;
 static uint8_t menuSel = 0;
 static bool slotEdit = false;              // MENU_SLOTS: turning the rotary changes the selected area
@@ -520,18 +520,29 @@ static void drawDetail() {
   const bool g1 = fresh(leaf.g1, leaf.g1At);
   const bool g2 = fresh(leaf.g2, leaf.g2At);
   const bool g4 = fresh(leaf.g4, leaf.g4At);
+  // Cell voltages live on the CELLS card, so this one has room for Hx.
   row(38,  2, W - 2, "Capacity",   val(g1, String(leaf.ah, 2) + " Ah"));
-  row(58,  2, W - 2, "12V battery", val(g1 && leaf.v12 > 0, String(leaf.v12, 2) + " V"));
+  row(58,  2, W - 2, "Hx",         val(g1, String(leaf.hxPct, 2) + " %"));
   row(78,  2, W - 2, "Pack",       val(g2, String(leaf.packV, 1) + " V"));
-  row(98,  2, W - 2, "Cells",      val(g2, String(leaf.cellMin) + " - " + String(leaf.cellMax) + " mV"));
-  row(117, 2, W - 2, "Temps",      val(g4, fmtTemp(leaf.tMin) + " - " + fmtTemp(leaf.tMax) + " " + tempUnit()));
+  row(98,  2, W - 2, "Pack temp",  val(g4, fmtTemp(leaf.tMin) + " - " + fmtTemp(leaf.tMax) + " " + tempUnit()));
+  row(117, 2, W - 2, "12V battery", val(g1 && leaf.v12 > 0, String(leaf.v12, 2) + " V"));
 }
 
-static void tripRows(bool distOk, float metres, float netKwh, float socUsed, uint32_t minutes) {
+// Energy: net (out of the pack minus regen), with the regen part after it.
+// Efficiency: distance per net kWh, like Leaf Spy's trip figure; in
+// parentheses, the same from the car's GIDs (its own energy meter, ~80 Wh
+// each), once enough are used to mean something. gidKwh <= 0 = none.
+static void tripRows(bool distOk, float metres, float netKwh, float regenKwh, float gidKwh, float socUsed, uint32_t minutes) {
   const float dist = metresTo(metres);
   row(38,  2, W - 2, "Distance",   val(distOk, fmtDist(dist) + " " + distName()));
-  row(58,  2, W - 2, "Energy",     String(netKwh, 1) + " kWh");
-  row(78,  2, W - 2, "Efficiency", val(distOk && netKwh > 0.05f, String(dist / netKwh, 1) + " " + distName() + "/kWh"));
+  row(58,  2, W - 2, "Energy",     String(netKwh, 1) + " kWh" + (regenKwh >= 0.05f ? ", " + String(regenKwh, 1) + " regen" : String("")));
+  String eff = "--";
+  if (distOk && netKwh > 0.05f) {
+    eff = String(dist / netKwh, 1);
+    if (gidKwh > 0) eff += " (" + String(dist / gidKwh, 1) + ")";
+    eff += String(" ") + distName() + "/kWh";
+  }
+  row(78,  2, W - 2, "Efficiency", eff);
   row(98,  2, W - 2, "SOC used",   String(socUsed, 1) + " %");
   row(117, 2, W - 2, "Time",       String(minutes) + " min");
 }
@@ -539,8 +550,10 @@ static void tripRows(bool distOk, float metres, float netKwh, float socUsed, uin
 static void drawTrip() {
   if (tripLive.active) {
     header("TRIP");
-    tripRows(tripLive.distanceKnown, tripLive.distanceM, (tripLive.whUsed - tripLive.whIn) / 1000.0f,
-             tripLive.socStart - leaf.socPct, (millis() - tripLive.startMs) / 60000);
+    float gk = -1;
+    if (!tripGidKwh(gk)) gk = -1;
+    tripRows(tripLive.distanceKnown, tripLive.distanceM, (tripLive.whUsed - tripLive.whIn) / 1000.0f, tripLive.whIn / 1000.0f,
+             gk, tripLive.socStart - leaf.socPct, (millis() - tripLive.startMs) / 60000);
     return;
   }
   header("LAST TRIP");
@@ -552,8 +565,10 @@ static void drawTrip() {
   if (!have) { text(&FreeSans9pt7b, 2, 60, "No trips yet"); return; }
   uint32_t m;
   const bool d = tripMetres(last, m);
-  tripRows(d, (float)m,
-           ((float)last.whUsed - (float)last.whIn) / 1000.0f, (last.socStart - (int)last.socEnd) / 100.0f, last.durationS / 60);
+  const int gids = last.gidStart && last.gidEnd ? (int)last.gidStart - (int)last.gidEnd : 0;
+  tripRows(d, (float)m, ((float)last.whUsed - (float)last.whIn) / 1000.0f, last.whIn / 1000.0f,
+           gids >= GID_MIN_USED ? gids * WH_PER_GID / 1000.0f : -1,
+           (last.socStart - (int)last.socEnd) / 100.0f, last.durationS / 60);
 }
 
 // ---------- CELLS: all 96 cell voltages ----------
@@ -569,19 +584,29 @@ static void drawCells() {
     sum += v; n++;
   }
   if (!n) { text(&FreeSans9pt7b, 2, 60, "No cell data"); return; }
-  const int lo = mn - 2, hi = mx + 2, x0 = 2, y0 = 24, h = 70;
+  // Chart: one bar per cell, 1 to 96 left to right (a gap every 24). The
+  // scale runs from the lowest cell (bottom) to the highest (top); the two
+  // labels on the right say which voltages those are. An arrow marks the
+  // lowest cell.
+  const int x0 = 2, y0 = 25, h = 52, base = y0 + h;
+  const int span = std::max(1, mx - mn);
   for (int i = 0; i < 96; i++) {
     if (!leaf.cells[i]) continue;
-    int bh = (leaf.cells[i] - lo) * h / (hi - lo);
-    cv.fillRect(x0 + i * 2 + i / 24, y0 + h - bh, 1, bh, 1);     // small gap every 24 cells
+    const int bh = 2 + (leaf.cells[i] - mn) * (h - 2) / span;    // lowest cell still shows a stub
+    cv.fillRect(x0 + i * 2 + i / 24 * 2, base - bh, 1, bh, 1);
   }
-  const int wx = x0 + weak * 2 + weak / 24;                          // mark the weakest cell
-  cv.drawLine(wx, y0 + h + 2, wx - 3, y0 + h + 6, 1);
-  cv.drawLine(wx, y0 + h + 2, wx + 3, y0 + h + 6, 1);
-  text(&FreeSans9pt7b, 202, 40, String(mx));
-  text(&FreeSans9pt7b, 202, 62, String((int)(sum / n)));
-  text(&FreeSans9pt7b, 202, 84, String(mn));
-  text(&FreeSans9pt7b, 2, 117, "Low #" + String(weak + 1) + ", spread " + String(mx - mn) + " mV");
+  logBox(x0, y0, 197, h, "[cell chart box]");
+  cv.drawFastHLine(x0, base + 1, 197, 1);
+  const int wx = x0 + weak * 2 + weak / 24 * 2;                     // mark the lowest cell
+  cv.fillTriangle(wx, base + 3, wx - 3, base + 7, wx + 3, base + 7, 1);
+  text(&FreeSans9pt7b, W - 2, y0 + 10, String(mx), true);            // top of the scale
+  text(&FreeSans9pt7b, W - 2, base, String(mn), true);               // bottom of the scale
+  // Numbers, mV: two columns.
+  logBox(124, 88, 1, H - 89, "[divider cells]"); cv.drawFastVLine(124, 88, H - 89, 1);
+  row(100, 2, 118, "Low", String(mn) + " #" + String(weak + 1));
+  row(100, 130, W - 2, "High", String(mx));
+  row(117, 2, 118, "Avg", String((int)(sum / n)));
+  row(117, 130, W - 2, "Spread", String(mx - mn) + " mV");
 }
 
 // ---------- TIRES: four corners ----------
@@ -919,14 +944,23 @@ static void drawPicker() {
 }
 
 // ---------- Settings menu ----------
-// Main:        Screens >, Main screen >, Temperature, Charging screen, Dongle >, Wi-Fi setup >, Done
+// Main:        Screens >, Main screen >, Temperature, Distance, Clock, Date,
+//              Charging screen, Dongle >, Tire positions >, Wi-Fi (retry),
+//              New trip, Wi-Fi setup >, Done
 // Screens:     one line per card (On/Off), Back
 // Main screen: one line per area (left upper, left lower, right 1-4), Back.
 //              OK on an area edits it in place: the rotary cycles its value,
 //              OK or EXIT keeps it.
 static const char* CARD_NAMES[8] = { "Trip", "Battery", "Cells", "Tires", "Recent trips", "Health trend", "Efficiency", "Link" };
-static const int MAIN_ITEMS = 11;
-static const int ITEM_TIRES = 8;
+static const int MAIN_ITEMS = 13;
+static const int ITEM_TIRES = 8, ITEM_WIFI = 9, ITEM_NEWTRIP = 10, ITEM_SETUP = 11;
+
+// One short line in the menu header for a few seconds after an action
+// ("Trying Wi-Fi...", "Park first").
+static const char* menuNote = "";
+static uint32_t menuNoteAt = 0;
+static void note(const char* s) { menuNote = s; menuNoteAt = millis(); }
+static bool noteShowing() { return *menuNote && millis() - menuNoteAt < 4000; }
 
 static int menuCount() {
   switch (menu) {
@@ -971,7 +1005,12 @@ static void menuItem(int i, String& label, String& value) {
       value = asCar ? ">" : "swapped  >";
       break;
     }
-    case 9: label = "Wi-Fi setup"; value = ">"; break;
+    case ITEM_WIFI:
+      label = "Wi-Fi";
+      value = netStatus.staOn ? (netStatus.onHotspot ? "hotspot" : "home") : netJoining() ? "joining..." : "try again";
+      break;
+    case ITEM_NEWTRIP: label = "New trip"; value = tripLive.active && !tripLive.moving ? "start" : ""; break;
+    case ITEM_SETUP: label = "Wi-Fi setup"; value = ">"; break;
     default: label = "Done"; break;
   }
 }
@@ -1041,10 +1080,47 @@ static void tireKey(int pin) {
   }
 }
 
+// Wi-Fi setup restarts the board (Bluetooth off until you leave setup), so
+// say so first and save the trip.
+static void drawSetupConfirm() {
+  text(&FreeSansBold9pt7b, 2, 14, "WI-FI SETUP");
+  text(&FreeSans9pt7b, W - 2, 14, "OK: start", true);
+  logBox(0, 19, W, 1, "[header line]"); cv.drawFastHLine(0, 19, W, 1);
+  text(&FreeSans9pt7b, 2, 40, "LeafDash restarts in setup");
+  text(&FreeSans9pt7b, 2, 58, "mode. Bluetooth is off there.");
+  if (tripLive.active) {
+    text(&FreeSansBold9pt7b, 2, 80, "This trip is saved first.");
+    text(&FreeSans9pt7b, 2, 98, "A new one starts after.");
+  } else {
+    text(&FreeSans9pt7b, 2, 80, "Trips and settings are kept.");
+  }
+  text(&FreeSans9pt7b, W - 2, 117, "EXIT: cancel", true);
+}
+
+// Full-screen message, drawn right away (before a restart).
+static void showNow(const char* line1, const char* line2) {
+  cv.fillScreen(0); cv.setTextColor(1);
+  text(&FreeSansBold12pt7b, 2, 52, line1);
+  if (*line2) text(&FreeSans9pt7b, 2, 80, line2);
+  canvasToPanel();
+  for (uint32_t t0 = millis(); !epd::poll() && millis() - t0 < 5000;) delay(10);
+  epd::show(true);
+  for (uint32_t t0 = millis(); epd::busy() && millis() - t0 < 5000;) delay(10);
+}
+
+// Save the trip (if any), then restart into setup.
+static void startSetup() {
+  const bool hadTrip = tripLive.active;
+  if (hadTrip) tripEnd("Wi-Fi setup");
+  showNow("Starting setup...", hadTrip ? "Trip saved." : "");
+  settingsRequestSetup();
+}
+
 static void drawMenu() {
   if (menu == MENU_TIRES) { drawTirePositions(); return; }
+  if (menu == MENU_SETUP) { drawSetupConfirm(); return; }
   text(&FreeSansBold9pt7b, 2, 14, menu == MENU_PAGES ? "SCREENS" : menu == MENU_SLOTS ? "MAIN SCREEN" : "SETTINGS");
-  text(&FreeSans9pt7b, W - 2, 14, slotEdit ? "turn, then OK" : menu == MENU_SLOTS ? "OK: edit" : "OK: change", true);
+  text(&FreeSans9pt7b, W - 2, 14, noteShowing() ? menuNote : slotEdit ? "turn, then OK" : menu == MENU_SLOTS ? "OK: edit" : "OK: change", true);
   logBox(0, 19, W, 1, "[header line]"); cv.drawFastHLine(0, 19, W, 1);
   const int items = menuCount(), rows = 5;
   if (menuSel >= items) menuSel = items - 1;
@@ -1086,14 +1162,18 @@ static void menuActivate() {
     case 6: settings.chargeScreen = !settings.chargeScreen; settingsSave(); break;
     case 7: menu = MENU_NONE; openPicker(); break;
     case ITEM_TIRES: menu = MENU_TIRES; tireCur = 0; tirePick = -1; tireNote = ""; break;
-    case 9:
-      cv.fillScreen(0); cv.setTextColor(1);
-      text(&FreeSansBold12pt7b, 2, 60, "Starting setup...");
-      canvasToPanel();
-      for (uint32_t t0 = millis(); !epd::poll() && millis() - t0 < 5000;) delay(10);
-      epd::show(true);
-      for (uint32_t t0 = millis(); epd::busy() && millis() - t0 < 5000;) delay(10);
-      settingsRequestSetup();
+    case ITEM_WIFI:
+      if (netStatus.staOn) note("Wi-Fi is on");
+      else { netRetry(); note("Trying Wi-Fi..."); }
+      break;
+    case ITEM_NEWTRIP:
+      if (!tripLive.active) note("No trip running");
+      else if (tripLive.moving) note("Park first");
+      else { tripNew(); menu = MENU_NONE; }
+      break;
+    case ITEM_SETUP:
+      if (tripLive.moving) note("Park first");
+      else menu = MENU_SETUP;
       break;
     default: menu = MENU_NONE; break;
   }
@@ -1149,12 +1229,7 @@ static void onPress(int pin) {
     // Leave setup without saving: restart normally (the setup request was
     // already cleared at boot). Saving on the web page restarts by itself.
     if (pin == KEY_EXIT || pin == KEY_MENU) {
-      cv.fillScreen(0); cv.setTextColor(1);
-      text(&FreeSansBold12pt7b, 2, 60, "Leaving setup...");
-      canvasToPanel();
-      for (uint32_t t0 = millis(); !epd::poll() && millis() - t0 < 5000;) delay(10);
-      epd::show(true);
-      for (uint32_t t0 = millis(); epd::busy() && millis() - t0 < 5000;) delay(10);
+      showNow("Leaving setup...", "");
       ESP.restart();
     }
     return;
@@ -1183,6 +1258,11 @@ static void onPress(int pin) {
     return;
   }
   if (m == MODE_MENU && menu == MENU_TIRES) { tireKey(pin); return; }
+  if (m == MODE_MENU && menu == MENU_SETUP) {
+    if (pin == KEY_OK) startSetup();
+    else if (pin == KEY_EXIT || pin == KEY_MENU) { menu = MENU_MAIN; menuSel = ITEM_SETUP; }
+    return;
+  }
   if (m == MODE_MENU) {
     const int items = menuCount();
     switch (pin) {
@@ -1223,16 +1303,10 @@ static void readKeys() {
       k.level = l;
       if (l == LOW) onPress(k.pin);
     }
-    // Hold MENU for 5 s: restart into the Wi-Fi setup page.
-    if (k.pin == KEY_MENU && k.level == LOW && millis() - k.edgeAt > 5000 && !netSetupMode()) {
-      cv.fillScreen(0); cv.setTextColor(1);
-      text(&FreeSansBold12pt7b, 2, 60, "Starting setup...");
-      canvasToPanel();
-      for (uint32_t t0 = millis(); !epd::poll() && millis() - t0 < 5000;) delay(10);
-      epd::show(true);
-      for (uint32_t t0 = millis(); epd::busy() && millis() - t0 < 5000;) delay(10);
-      settingsRequestSetup();
-    }
+    // Hold MENU for 5 s: restart into the Wi-Fi setup page (trip saved
+    // first). Not while driving: setup switches Bluetooth off.
+    if (k.pin == KEY_MENU && k.level == LOW && millis() - k.edgeAt > 5000 && !netSetupMode() && !tripLive.moving)
+      startSetup();
   }
 }
 

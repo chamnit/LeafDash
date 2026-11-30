@@ -622,6 +622,18 @@ bool netSetupMode() { return setupMode; }
 bool netJoining() { return staTrying; }
 void netCarOn() { hotspotUntil = millis() + HOTSPOT_CAR_MS; }
 
+void netRetry() {
+  if (setupMode || netStatus.staOn) return;
+  const uint32_t now = millis();
+  hotspotUntil = now + HOTSPOT_CAR_MS;          // look for the phone hotspot again for 5 min (even while driving, until the clock is set)
+  staFails = 0;
+  notSeen[STA_HOME] = notSeen[STA_HOTSPOT] = 0;
+  lastFailed = STA_NONE;
+  if (!staTrying) lastStaAttempt = now - STA_RETRY_MS - 1;   // try on the next pass
+  netStatus.result = "";
+  evlog("Wi-Fi: retry asked for on the device");
+}
+
 String netShortText() {
   if (netStatus.staOn) return (netStatus.onHotspot ? String("hotspot ") : String("")) + netStatus.ip;
   if (netStatus.apOn) return netStatus.apName;

@@ -27,6 +27,8 @@ int tripSegments(float* out, int max){ int n=std::min(nS,max); for(int i=0;i<n;i
 uint32_t tripSegmentCount(){ return nS; }
 void settingsSwapTires(uint8_t a, uint8_t b){ std::swap(settings.tireMap[a],settings.tireMap[b]); }
 void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
+static float GIDKWH=11.2f; bool netJoining(){return false;} void netRetry(){} void tripNew(){} void tripEnd(const char*){}
+bool tripGidKwh(float& k){ k=GIDKWH; return GIDKWH>0; }
 
 static int problems=0; static int shot=0;
 static void snap(const char* f){ FILE*o=fopen(f,"w"); fprintf(o,"P1\n%d %d\n",W,H); for(int y=0;y<H;y++){for(int x=0;x<W;x++) fprintf(o,"%d ",cv.getPixel(x,y)?1:0); fprintf(o,"\n");} fclose(o);} static std::set<std::string> seenMsg;
@@ -88,6 +90,8 @@ int main(){
   menu=MENU_MAIN; for(int du=0;du<3;du++){ settings.distUnits=du; for(int i=0;i<menuCount();i++){ menuSel=i; check("menu main dist",MODE_MENU);} } menu=MENU_NONE;
   // setup screen
   check("setup",MODE_SETUP);
+  menu=MENU_SETUP; tripLive.active=true; check("setup confirm, trip",MODE_MENU); tripLive.active=false; check("setup confirm",MODE_MENU); tripLive.active=true; menu=MENU_NONE;
+  menu=MENU_MAIN; menuSel=ITEM_WIFI; note("Trying Wi-Fi..."); check("menu note",MODE_MENU); note("No trip running"); check("menu note 2",MODE_MENU); menuNote=""; menu=MENU_NONE;
   live(10); leaf.psi[0]=36.5; leaf.psi[1]=44.75; leaf.psi[2]=0; leaf.psi[3]=36;
   menu=MENU_TIRES;
   for(int c=0;c<5;c++) for(int p=-1;p<4;p++) for(int nt=0;nt<3;nt++){ tireCur=c; tirePick=p; tireNote= nt==0?"": nt==1?"Swapped":"Reset done";
