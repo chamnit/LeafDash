@@ -546,6 +546,10 @@ static void onStaConnected() {
   evlog("Wi-Fi: joined %s, %s", netStatus.onHotspot ? "hotspot" : "home Wi-Fi", netStatus.ip.c_str());
   netStatus.result = clockValid() ? "" : "joined, getting time";
   configTime(0, 0, "pool.ntp.org", "time.nist.gov", "time.google.com");   // UTC; clockValid() adopts it
+  // configTime() also sets the board's time zone to UTC (Arduino core:
+  // esp32-hal-time.c setTimeZone), which made the screen show UTC after
+  // every Wi-Fi join. Put the user's time zone back.
+  settingsApplyTimezone();
   if (!mdnsOn && MDNS.begin(netHostName().c_str())) { MDNS.addService("http", "tcp", 80); mdnsOn = true; }
   startServer();
   Serial.printf("[wifi] connected to %s, http://%s.local or http://%s\n",
