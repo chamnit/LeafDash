@@ -327,8 +327,8 @@ bool tripGidKwh(float& kwh) {
 
 void tripNew() {
   if (!tripLive.active || tripLive.moving) return;
-  evlog("trip %u: ended by hand, new trip starts", (unsigned)rec.id);
-  tripEnd("new trip");               // the next reading starts the new one
+  evlog("trip %u: split by hand, new trip starts", (unsigned)rec.id);
+  tripEnd("split");               // the next reading starts the new one
 }
 
 void tripEnd(const char* why) {

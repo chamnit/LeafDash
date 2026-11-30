@@ -71,14 +71,14 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 1. **Flash it.** With PlatformIO: `pio run -e crowpanel213 -t upload` (or `-e esp32dev`). Libraries install automatically. Or flash a ready-made file from your web browser (see "Flashing from a web browser").
 2. **Plug in the dongle** and power LeafDash from a USB port or 12V USB adapter in the car. If Leaf Spy is open and connected to the dongle, close it: a BLE dongle takes one connection at a time.
 3. **Set it up from your phone** (once, with the car parked):
-   - On the LeafDash press **MENU → Wi-Fi setup** (or hold MENU for 5 s). It restarts into setup mode and shows a Wi-Fi network name, **LeafDash-XXXX**. Join it from your phone (no password).
+   - On the LeafDash press **MENU → Setup network** (or hold MENU for 5 s). It restarts into setup mode and shows a Wi-Fi network name, **LeafDash-XXXX**. Join it from your phone (no password).
    - The setup page opens by itself. If it doesn't, browse to **http://192.168.4.1**.
    - Optionally give it a **device name** (also its Wi-Fi network name and web address, e.g. "Sonny's Leaf" → http://sonnys-leaf.local) and a **password** for its own network.
    - Pick your home Wi-Fi, enter its password, optionally add your car or phone hotspot (for dates on every drive), choose your battery size (24 or 30 kWh), what the main screen shows, and °F/°C. Tap **Save**.
 4. **Drive.** Trips are logged automatically. When you shift into **Park**, wait for **"Trip saved, safe to switch off"** (a few seconds), then switch off.
 5. **See your trips** on your phone or computer at **http://leafdash.local** (or your device name's address, or the address on the LINK page). LeafDash only has power while the car is on, so either sit in the car at home with it on and in Park, or unplug LeafDash and power it from any USB charger indoors.
 
-**LeafDash's own network** is off unless you turn it on (setup page: "Run LeafDash's own Wi-Fi network while parked"). Turn it on if there's no home Wi-Fi in reach of the car and you don't use a hotspot: then join **LeafDash-XXXX** (or your device name) with your phone while parked and open http://192.168.4.1. Wi-Fi setup mode always opens it, whatever the setting.
+**LeafDash's own network** is off unless you turn it on (setup page: "Run LeafDash's own Wi-Fi network while parked"). Turn it on if there's no home Wi-Fi in reach of the car and you don't use a hotspot: then join **LeafDash-XXXX** (or your device name) with your phone while parked and open http://192.168.4.1. The setup network (MENU → Setup network) always opens it, whatever the setting.
 
 **Change settings later:** open the web page and tap *Settings*, or hold **MENU** (CrowPanel) / the **page button** (OLED) for 5 seconds.
 
@@ -98,29 +98,31 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 - **Car on, driving or about to:** live data (pages below).
 - **Shifted into Park after driving:** the trip is saved, then the screen changes **once** to **"Trip saved, safe to switch off"** (no numbers). Switch off as soon as you see it.
 - **After that, nothing changes.** E-paper keeps its picture without power, so "Trip saved" stays on the glass while the car is parked, and at the next power-on until live data replaces it.
-- **Shift out of Park** and live data comes back. It's the **same trip**: a stop at a drive-thru or a store with the car left on doesn't start a new one. A trip ends when the car is switched off. To split it yourself, put it in Park and choose **MENU → New trip**.
+- **Shift out of Park** and live data comes back. It's the **same trip**: a stop at a drive-thru or a store with the car left on doesn't start a new one. A trip ends when the car is switched off. To split it yourself, put it in Park and choose **MENU → Split trip**.
 - **Switched off in Drive** (no Park): the trip is still kept. LeafDash saves it each time the car stands still for 5 s, so it's saved up to that stop. You just don't get the "Trip saved" screen. The connection log notes it at the next power-on.
 - **Any button press** shows the data pages for 30 seconds.
 
 **CrowPanel buttons:**
 - **Rotary up / down:** previous / next screen (in menus: move up / down)
 - **Rotary press (OK):** full refresh, clears ghosting (in menus: change the setting or open it)
-- **MENU:** settings menu. **Hold 5 s:** Wi-Fi setup
-- **EXIT:** on the Wi-Fi setup screen: cancel setup and restart normally (nothing is changed). Back out of a menu. On any screen while not driving: back to the LeafDash connection screen (shows the link status; OK there picks a dongle, UP/DOWN returns to the screens). While driving: full refresh
+- **MENU:** settings menu. **Hold 5 s:** setup network (not while driving)
+- **EXIT:** on the setup network screen: cancel setup and restart normally (nothing is changed). Back out of a menu. On any screen while not driving: back to the LeafDash connection screen (shows the link status; OK there picks a dongle, UP/DOWN returns to the screens). While driving: full refresh
 - On the power-on screen, **OK** opens the dongle picker, and **rotary up/down** opens the screens even with no dongle connected (30 s). Screens from the trip log (Last trip, Recent trips, Health trend, Link) show your saved data; live screens say "No live data" and why (e.g. "Dongle not found").
 
 **Settings menu (MENU):**
 - **Screens:** turn each screen below on or off (the LEAF screen is always on)
 - **Main screen:** choose what each of its six areas shows (Left upper, Left lower, Right 1–4). Move to an area and press OK: its value gets arrows (`< Pack kWh >`); turn the rotary to cycle the options in place, then OK (or EXIT) to keep it
-- **Temperature:** °F or °C
+- **Temperature, Distance, Clock:** °F or °C; miles, km or the car's unit; 12 or 24 hour
+- **Time zone:** OK steps through US Eastern, Central, Mountain, Arizona, Pacific, Alaska, Hawaii, UK / Ireland, Central Europe, Australia East, Japan and UTC. Used for times on the screen (stored times are always UTC)
+- **Date:** M/D/Y, D/M/Y or Y-M-D
 - **Charging screen:** on or off
+- **Wi-Fi connection:** shows *home*, *hotspot* or *joining...*; otherwise *connect*. Press OK to look for home Wi-Fi and your phone hotspot right away (and keep looking for the hotspot for 5 minutes, even while driving, until the clock is set). Joining also sets the clock
+- **Setup network:** restart as LeafDash's own Wi-Fi network (**LeafDash-XXXX**), so your phone can join it and open the settings page (see Quick start). Use it when LeafDash isn't on your home Wi-Fi or hotspot. It asks first and saves your trip before restarting (Bluetooth is off in setup). Not while driving
 - **Dongle:** pick a different OBD dongle
 - **Tire positions:** match the pressures to the wheels after a tire rotation
-- **Wi-Fi:** shows *home*, *hotspot*, or *joining...*; otherwise *try again*. Press OK to look for home Wi-Fi and your phone hotspot again right away (and keep looking for the hotspot for 5 minutes, even while driving, until the clock is set)
-- **New trip:** in Park, end this trip and start a new one
-- **Wi-Fi setup:** restart into the phone setup page. It asks first, and saves your trip before restarting (setup turns Bluetooth off). Not while driving
+- **Split trip:** in Park, end and save this trip and start a new one right away. It asks first and shows the distance so far
 
-Changes save immediately. The same switches are on the setup web page, along with your time zone (picked from your phone), which is used for trip times on the screen.
+Changes save immediately. The same settings are on the setup web page, where the time zone is picked from your phone.
 
 **Top bar on every page:** the page name, live power in kW with a bar (power out fills right, regen fills left; the ticks under it step with each fresh reading, so a frozen screen is obvious), and status icons in the top-right corner:
 - **Wi-Fi symbol:** connected to home Wi-Fi or a hotspot. Arcs stepping up one by one: joining. No symbol: Wi-Fi off (normal while driving).
@@ -257,7 +259,7 @@ SOC at start and end is also kept, for the on-screen trip summary, but isn't exp
 - **Shift into Park:** LeafDash checks the gear selector every 2 s (car CAN message 0x421). Going from Drive or Reverse into Park saves the trip, reads the odometer, saves again, then shows **"Trip saved"**. That takes a few seconds.
 - **Stopped in Drive:** once per stop, after standing still for 5 s (a light, a drive-thru). If you switch off without Park, the trip is kept up to that stop.
 - **Backup:** once every 5 minutes while the car is on.
-- **Before Wi-Fi setup:** the trip is closed and saved before the restart.
+- **Before the setup network:** the trip is closed and saved before the restart.
 
 That's 2 writes when you park, one per stop, plus one every 5 minutes. Each write rewrites one 96-byte record and takes a few milliseconds.
 LittleFS never corrupts a file if power is cut mid-write.
@@ -282,7 +284,7 @@ The page shows the battery now (charge, kWh, the 96 cells, range at your recent 
 - On a phone the table scrolls sideways; the first column stays put. The efficiency cell is green when it's 8% better than your recent average, amber when 8% worse.
 On iPhone, open the page in Safari: the Wi-Fi sign-in pop-up can't save files.
 
-Wi-Fi is off while driving (in Drive or Reverse), so it doesn't compete with the Bluetooth link; the one exception is the hotspot search for the time in the first minutes, until the clock is set. Shift into Park and it rejoins within a few seconds, starting with the network it was last on. Wi-Fi setup mode (MENU → Wi-Fi setup) turns Bluetooth off, so live data and the trip meter scan don't run in it.
+Wi-Fi is off while driving (in Drive or Reverse), so it doesn't compete with the Bluetooth link; the one exception is the hotspot search for the time in the first minutes, until the clock is set. Shift into Park and it rejoins within a few seconds, starting with the network it was last on. The setup network (MENU → Setup network) turns Bluetooth off, so live data and the trip meter scan don't run in it.
 
 ## Dates
 
@@ -398,7 +400,7 @@ Most people never need these. Settings marked "default" can also be changed on t
   - *hotspot: password?*: the network was found but wouldn't let LeafDash in. Re-enter the password on the setup page.
   - *joined, no internet time*: connected, but the hotspot has no internet (or blocks time servers).
   - Name matching ignores upper/lower case and the iPhone's curly apostrophe (Sonny’s vs Sonny's).
-  - After fixing the cause, **MENU → Wi-Fi → OK** tries again right away instead of waiting for the next automatic try.
+  - After fixing the cause, **MENU → Wi-Fi connection → OK** tries again right away instead of waiting for the next automatic try.
 - **Page doesn't load on home Wi-Fi:** try the IP address on the LINK screen instead of leafdash.local. Wi-Fi and Bluetooth share one radio, and while Bluetooth is on the ESP32 has to keep Wi-Fi in a power-saving mode that slows every request. So when no dongle is connected (e.g. on a charger indoors) and a web page is open, LeafDash switches Bluetooth off and runs Wi-Fi at full speed; Bluetooth comes back 30 s after the page is closed. With the dongle connected (car on), pages still work but respond more slowly.
 - **leafdash.local doesn't open:** some Android phones don't support `.local` names. Use the IP address shown on the LINK page.
 

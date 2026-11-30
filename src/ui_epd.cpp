@@ -263,7 +263,7 @@ static bool forceFull = false;
 //   MENU    on-device settings
 //   CHARGE  shown by itself while charging (if turned on)
 enum Mode : uint8_t { MODE_DATA, MODE_SAVED, MODE_STATUS, MODE_PICKER, MODE_SETUP, MODE_MENU, MODE_CHARGE };
-enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_TIRES, MENU_SETUP };
+enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_TIRES, MENU_SETUP, MENU_SPLIT };
 static MenuLevel menu = MENU_NONE;
 static uint8_t menuSel = 0;
 static bool slotEdit = false;              // MENU_SLOTS: turning the rotary changes the selected area
@@ -944,16 +944,16 @@ static void drawPicker() {
 }
 
 // ---------- Settings menu ----------
-// Main:        Screens >, Main screen >, Temperature, Distance, Clock, Date,
-//              Charging screen, Dongle >, Tire positions >, Wi-Fi (retry),
-//              New trip, Wi-Fi setup >, Done
+// Main:        display settings, then Wi-Fi connection and Setup network,
+//              then Dongle, Tire positions, and Split trip last (kept away
+//              from the Wi-Fi lines, and it asks first), Done
 // Screens:     one line per card (On/Off), Back
 // Main screen: one line per area (left upper, left lower, right 1-4), Back.
 //              OK on an area edits it in place: the rotary cycles its value,
 //              OK or EXIT keeps it.
 static const char* CARD_NAMES[8] = { "Trip", "Battery", "Cells", "Tires", "Recent trips", "Health trend", "Efficiency", "Link" };
-static const int MAIN_ITEMS = 13;
-static const int ITEM_TIRES = 8, ITEM_WIFI = 9, ITEM_NEWTRIP = 10, ITEM_SETUP = 11;
+enum : int { ITEM_SCREENS, ITEM_MAIN, ITEM_TEMP, ITEM_DIST, ITEM_CLOCK, ITEM_TZ, ITEM_DATE, ITEM_CHARGE,
+             ITEM_WIFI, ITEM_SETUP, ITEM_DONGLE, ITEM_TIRES, ITEM_SPLIT, ITEM_DONE, MAIN_ITEMS };
 
 // One short line in the menu header for a few seconds after an action
 // ("Trying Wi-Fi...", "Park first").
@@ -989,28 +989,34 @@ static void menuItem(int i, String& label, String& value) {
     return;
   }
   switch (i) {
-    case 0: label = "Screens"; value = ">"; break;
-    case 1: label = "Main screen"; value = ">"; break;
-    case 2: label = "Temperature"; value = settings.tempF ? "F" : "C"; break;
-    case 3: label = "Distance";
+    case ITEM_SCREENS: label = "Screens"; value = ">"; break;
+    case ITEM_MAIN: label = "Main screen"; value = ">"; break;
+    case ITEM_TEMP: label = "Temperature"; value = settings.tempF ? "F" : "C"; break;
+    case ITEM_DIST: label = "Distance";
       value = settings.distUnits == ODO_KM ? "km" : settings.distUnits == ODO_MI ? "mi" : String("car (") + (settings.carUnits == ODO_KM ? "km" : "mi") + ")"; break;
-    case 4: label = "Clock"; value = settings.clock24 ? "24 hour" : "12 hour"; break;
-    case 5: label = "Date"; value = settings.dateFmt == 1 ? "D/M/Y" : settings.dateFmt == 2 ? "Y-M-D" : "M/D/Y"; break;
-    case 6: label = "Charging screen"; value = settings.chargeScreen ? "On" : "Off"; break;
-    case 7: label = "Dongle"; value = settings.dongleName.length() ? settings.dongleName.substring(0, 10) : String("auto"); break;
-    case 8: {
+    case ITEM_CLOCK: label = "Clock"; value = settings.clock24 ? "24 hour" : "12 hour"; break;
+    case ITEM_TZ: {
+      label = "Time zone";
+      const int k = tzIndex(settings.tz);
+      value = k >= 0 ? TZ_CHOICES[k].name : "custom";
+      break;
+    }
+    case ITEM_DATE: label = "Date"; value = settings.dateFmt == 1 ? "D/M/Y" : settings.dateFmt == 2 ? "Y-M-D" : "M/D/Y"; break;
+    case ITEM_CHARGE: label = "Charging screen"; value = settings.chargeScreen ? "On" : "Off"; break;
+    case ITEM_WIFI:
+      label = "Wi-Fi connection";
+      value = netStatus.staOn ? (netStatus.onHotspot ? "hotspot" : "home") : netJoining() ? "joining..." : "connect";
+      break;
+    case ITEM_SETUP: label = "Setup network"; value = ">"; break;
+    case ITEM_DONGLE: label = "Dongle"; value = settings.dongleName.length() ? settings.dongleName.substring(0, 10) : String("auto"); break;
+    case ITEM_TIRES: {
       label = "Tire positions";
       bool asCar = true;
       for (uint8_t w = 0; w < 4; w++) if (settings.tireMap[w] != w) asCar = false;
       value = asCar ? ">" : "swapped  >";
       break;
     }
-    case ITEM_WIFI:
-      label = "Wi-Fi";
-      value = netStatus.staOn ? (netStatus.onHotspot ? "hotspot" : "home") : netJoining() ? "joining..." : "try again";
-      break;
-    case ITEM_NEWTRIP: label = "New trip"; value = tripLive.active && !tripLive.moving ? "start" : ""; break;
-    case ITEM_SETUP: label = "Wi-Fi setup"; value = ">"; break;
+    case ITEM_SPLIT: label = "Split trip"; value = ">"; break;
     default: label = "Done"; break;
   }
 }
@@ -1080,20 +1086,33 @@ static void tireKey(int pin) {
   }
 }
 
-// Wi-Fi setup restarts the board (Bluetooth off until you leave setup), so
-// say so first and save the trip.
+// Setup network restarts the board into setup mode (its own Wi-Fi network for
+// the settings page, Bluetooth off until you leave), so say so first and
+// save the trip.
 static void drawSetupConfirm() {
-  text(&FreeSansBold9pt7b, 2, 14, "WI-FI SETUP");
+  text(&FreeSansBold9pt7b, 2, 14, "SETUP NETWORK");
   text(&FreeSans9pt7b, W - 2, 14, "OK: start", true);
   logBox(0, 19, W, 1, "[header line]"); cv.drawFastHLine(0, 19, W, 1);
-  text(&FreeSans9pt7b, 2, 40, "LeafDash restarts in setup");
-  text(&FreeSans9pt7b, 2, 58, "mode. Bluetooth is off there.");
+  text(&FreeSans9pt7b, 2, 40, "Restarts with its own Wi-Fi,");
+  text(&FreeSans9pt7b, 2, 58, "for settings from your phone.");
   if (tripLive.active) {
     text(&FreeSansBold9pt7b, 2, 80, "This trip is saved first.");
     text(&FreeSans9pt7b, 2, 98, "A new one starts after.");
   } else {
     text(&FreeSans9pt7b, 2, 80, "Trips and settings are kept.");
   }
+  text(&FreeSans9pt7b, W - 2, 117, "EXIT: cancel", true);
+}
+
+// Split trip: end and save this trip here, a new one starts right away.
+static void drawSplitConfirm() {
+  text(&FreeSansBold9pt7b, 2, 14, "SPLIT TRIP");
+  text(&FreeSans9pt7b, W - 2, 14, "OK: split", true);
+  logBox(0, 19, W, 1, "[header line]"); cv.drawFastHLine(0, 19, W, 1);
+  text(&FreeSans9pt7b, 2, 40, "Ends and saves this trip here.");
+  text(&FreeSans9pt7b, 2, 58, "A new trip starts right away.");
+  const String so = tripLive.distanceKnown ? fmtDist(metresTo(tripLive.distanceM)) + " " + distName() : String("--");
+  row(82, 2, W - 2, "This trip so far", so);
   text(&FreeSans9pt7b, W - 2, 117, "EXIT: cancel", true);
 }
 
@@ -1111,7 +1130,7 @@ static void showNow(const char* line1, const char* line2) {
 // Save the trip (if any), then restart into setup.
 static void startSetup() {
   const bool hadTrip = tripLive.active;
-  if (hadTrip) tripEnd("Wi-Fi setup");
+  if (hadTrip) tripEnd("setup network");
   showNow("Starting setup...", hadTrip ? "Trip saved." : "");
   settingsRequestSetup();
 }
@@ -1119,6 +1138,7 @@ static void startSetup() {
 static void drawMenu() {
   if (menu == MENU_TIRES) { drawTirePositions(); return; }
   if (menu == MENU_SETUP) { drawSetupConfirm(); return; }
+  if (menu == MENU_SPLIT) { drawSplitConfirm(); return; }
   text(&FreeSansBold9pt7b, 2, 14, menu == MENU_PAGES ? "SCREENS" : menu == MENU_SLOTS ? "MAIN SCREEN" : "SETTINGS");
   text(&FreeSans9pt7b, W - 2, 14, noteShowing() ? menuNote : slotEdit ? "turn, then OK" : menu == MENU_SLOTS ? "OK: edit" : "OK: change", true);
   logBox(0, 19, W, 1, "[header line]"); cv.drawFastHLine(0, 19, W, 1);
@@ -1144,36 +1164,43 @@ static void openPicker();
 static void menuActivate() {
   if (menu == MENU_PAGES) {
     if (menuSel < 8) { settings.cards ^= (1 << menuSel); settingsSave(); if (!pageOn(page)) page = PAGE_MAIN; }
-    else { menu = MENU_MAIN; menuSel = 0; }
+    else { menu = MENU_MAIN; menuSel = ITEM_SCREENS; }
     return;
   }
   if (menu == MENU_SLOTS) {
     if (menuSel < SLOT_COUNT) slotEdit = true;          // start editing this area in place
-    else { menu = MENU_MAIN; menuSel = 1; }
+    else { menu = MENU_MAIN; menuSel = ITEM_MAIN; }
     return;
   }
   switch (menuSel) {
-    case 0: menu = MENU_PAGES; menuSel = 0; break;
-    case 1: menu = MENU_SLOTS; menuSel = 0; break;
-    case 2: settings.tempF = !settings.tempF; settingsSave(); break;
-    case 3: settings.distUnits = (settings.distUnits + 1) % 3; settingsSave(); break;   // car, km, mi
-    case 4: settings.clock24 = !settings.clock24; settingsSave(); break;
-    case 5: settings.dateFmt = (settings.dateFmt + 1) % 3; settingsSave(); break;
-    case 6: settings.chargeScreen = !settings.chargeScreen; settingsSave(); break;
-    case 7: menu = MENU_NONE; openPicker(); break;
-    case ITEM_TIRES: menu = MENU_TIRES; tireCur = 0; tirePick = -1; tireNote = ""; break;
-    case ITEM_WIFI:
-      if (netStatus.staOn) note("Wi-Fi is on");
-      else { netRetry(); note("Trying Wi-Fi..."); }
+    case ITEM_SCREENS: menu = MENU_PAGES; menuSel = 0; break;
+    case ITEM_MAIN: menu = MENU_SLOTS; menuSel = 0; break;
+    case ITEM_TEMP: settings.tempF = !settings.tempF; settingsSave(); break;
+    case ITEM_DIST: settings.distUnits = (settings.distUnits + 1) % 3; settingsSave(); break;   // car, km, mi
+    case ITEM_CLOCK: settings.clock24 = !settings.clock24; settingsSave(); break;
+    case ITEM_TZ: {                                       // next zone in the list
+      const int k = tzIndex(settings.tz);
+      settings.tz = TZ_CHOICES[(k + 1) % TZ_COUNT].posix;
+      settingsSave();
+      settingsApplyTimezone();
       break;
-    case ITEM_NEWTRIP:
-      if (!tripLive.active) note("No trip running");
-      else if (tripLive.moving) note("Park first");
-      else { tripNew(); menu = MENU_NONE; }
+    }
+    case ITEM_DATE: settings.dateFmt = (settings.dateFmt + 1) % 3; settingsSave(); break;
+    case ITEM_CHARGE: settings.chargeScreen = !settings.chargeScreen; settingsSave(); break;
+    case ITEM_WIFI:
+      if (netStatus.staOn) note("Already connected");
+      else { netRetry(); note("Connecting..."); }
       break;
     case ITEM_SETUP:
       if (tripLive.moving) note("Park first");
       else menu = MENU_SETUP;
+      break;
+    case ITEM_DONGLE: menu = MENU_NONE; openPicker(); break;
+    case ITEM_TIRES: menu = MENU_TIRES; tireCur = 0; tirePick = -1; tireNote = ""; break;
+    case ITEM_SPLIT:
+      if (!tripLive.active) note("No trip running");
+      else if (tripLive.moving) note("Park first");
+      else menu = MENU_SPLIT;
       break;
     default: menu = MENU_NONE; break;
   }
@@ -1221,7 +1248,7 @@ static void openPicker() {
 // Buttons:
 //   rotary up / down   previous / next screen (in menus: move)
 //   rotary press (OK)  full refresh (in menus: change / open)
-//   MENU               settings menu (hold 5 s: Wi-Fi setup)
+//   MENU               settings menu (hold 5 s: setup network)
 //   EXIT               back (outside menus: full refresh)
 static void onPress(int pin) {
   Mode m = currentMode();
@@ -1263,6 +1290,14 @@ static void onPress(int pin) {
     else if (pin == KEY_EXIT || pin == KEY_MENU) { menu = MENU_MAIN; menuSel = ITEM_SETUP; }
     return;
   }
+  if (m == MODE_MENU && menu == MENU_SPLIT) {
+    if (pin == KEY_OK) {
+      menu = MENU_NONE;
+      if (tripLive.active && !tripLive.moving) tripNew();   // re-checked: may have shifted out of Park meanwhile
+    }
+    else if (pin == KEY_EXIT || pin == KEY_MENU) { menu = MENU_MAIN; menuSel = ITEM_SPLIT; }
+    return;
+  }
   if (m == MODE_MENU) {
     const int items = menuCount();
     switch (pin) {
@@ -1270,8 +1305,8 @@ static void onPress(int pin) {
       case KEY_DOWN: menuSel = (menuSel + 1) % items; break;
       case KEY_OK:   menuActivate(); break;
       case KEY_EXIT: case KEY_MENU:
-        if (menu == MENU_SLOTS) { menu = MENU_MAIN; menuSel = 1; }
-        else if (menu == MENU_PAGES) { menu = MENU_MAIN; menuSel = 0; }
+        if (menu == MENU_SLOTS) { menu = MENU_MAIN; menuSel = ITEM_MAIN; }
+        else if (menu == MENU_PAGES) { menu = MENU_MAIN; menuSel = ITEM_SCREENS; }
         else menu = MENU_NONE;
         break;
     }
@@ -1303,7 +1338,7 @@ static void readKeys() {
       k.level = l;
       if (l == LOW) onPress(k.pin);
     }
-    // Hold MENU for 5 s: restart into the Wi-Fi setup page (trip saved
+    // Hold MENU for 5 s: restart as the setup network (trip saved
     // first). Not while driving: setup switches Bluetooth off.
     if (k.pin == KEY_MENU && k.level == LOW && millis() - k.edgeAt > 5000 && !netSetupMode() && !tripLive.moving)
       startSetup();

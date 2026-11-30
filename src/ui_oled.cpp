@@ -240,7 +240,7 @@ void uiService() {
       redraw = true;
     }
   }
-  // Hold the button 5 s: restart into the Wi-Fi setup page.
+  // Hold the button 5 s: restart as the setup network.
   if (lastLevel == LOW && millis() - lastEdge > 5000 && !netSetupMode()) {
     oled.clearBuffer(); oled.drawStr(0, 30, "Starting setup..."); oled.sendBuffer();
     settingsRequestSetup();

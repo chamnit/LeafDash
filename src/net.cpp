@@ -707,8 +707,8 @@ void netService(bool carActive) {
   }
 
   // Parked (or not driving yet).
-  // Our own network: only if the user turned it on (setup page). Wi-Fi setup
-  // mode (MENU -> Wi-Fi setup) is the other, explicit, way to get it.
+  // Our own network: only if the user turned it on (setup page). The setup network
+  // (MENU -> Setup network) is the other, explicit, way to get it.
   if (settings.ownNet) startAp();
   if (haveHome() || haveHotspot()) {
     const uint32_t retry = quickRetry ? 3000UL : hotspotWindow ? HOTSPOT_RETRY_MS : staFails < 4 ? 20000UL : STA_RETRY_MS;

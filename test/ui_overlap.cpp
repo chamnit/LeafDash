@@ -27,7 +27,7 @@ int tripSegments(float* out, int max){ int n=std::min(nS,max); for(int i=0;i<n;i
 uint32_t tripSegmentCount(){ return nS; }
 void settingsSwapTires(uint8_t a, uint8_t b){ std::swap(settings.tireMap[a],settings.tireMap[b]); }
 void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
-static float GIDKWH=11.2f; bool netJoining(){return false;} void netRetry(){} void tripNew(){} void tripEnd(const char*){}
+static float GIDKWH=11.2f; bool netJoining(){return false;} void netRetry(){} void settingsApplyTimezone(){} void tripNew(){} void tripEnd(const char*){}
 bool tripGidKwh(float& k){ k=GIDKWH; return GIDKWH>0; }
 
 static int problems=0; static int shot=0;
@@ -91,7 +91,9 @@ int main(){
   // setup screen
   check("setup",MODE_SETUP);
   menu=MENU_SETUP; tripLive.active=true; check("setup confirm, trip",MODE_MENU); tripLive.active=false; check("setup confirm",MODE_MENU); tripLive.active=true; menu=MENU_NONE;
-  menu=MENU_MAIN; menuSel=ITEM_WIFI; note("Trying Wi-Fi..."); check("menu note",MODE_MENU); note("No trip running"); check("menu note 2",MODE_MENU); menuNote=""; menu=MENU_NONE;
+  menu=MENU_SPLIT; check("split confirm",MODE_MENU); snap("split.pbm"); menu=MENU_SETUP; render(MODE_MENU); snap("phone_setup.pbm"); menu=MENU_MAIN; menuSel=ITEM_SPLIT; render(MODE_MENU); snap("menu_end.pbm"); menuSel=ITEM_TZ; settings.tz=TZ_CHOICES[0].posix; render(MODE_MENU); snap("menu_tz.pbm"); menu=MENU_SPLIT; tripLive.distanceKnown=false; check("split confirm, no distance",MODE_MENU); tripLive.distanceKnown=true;
+  menu=MENU_MAIN; menuSel=ITEM_WIFI; note("Connecting..."); check("menu note",MODE_MENU); note("No trip running"); check("menu note 2",MODE_MENU); note("Already connected"); check("menu note 3",MODE_MENU);
+  for(int z=0;z<TZ_COUNT;z++){ settings.tz=TZ_CHOICES[z].posix; menuSel=ITEM_TZ; check("menu tz",MODE_MENU);} settings.tz="XYZ"; check("menu tz custom",MODE_MENU); menuNote=""; menu=MENU_NONE;
   live(10); leaf.psi[0]=36.5; leaf.psi[1]=44.75; leaf.psi[2]=0; leaf.psi[3]=36;
   menu=MENU_TIRES;
   for(int c=0;c<5;c++) for(int p=-1;p<4;p++) for(int nt=0;nt<3;nt++){ tireCur=c; tirePick=p; tireNote= nt==0?"": nt==1?"Swapped":"Reset done";

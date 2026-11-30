@@ -1,4 +1,4 @@
-// User settings, stored in flash (NVS). Set through the Wi-Fi setup page.
+// User settings, stored in flash (NVS). Set on the setup web page or the device menu.
 // The values in config.h are only the first-boot defaults.
 #pragma once
 #include <Arduino.h>
@@ -43,6 +43,24 @@ extern Settings settings;
 
 void settingsLoad();
 void settingsApplyTimezone();   // after changing settings.tz
+
+// Time zones offered on the device (MENU -> Time zone). The same list as the
+// setup page (web/setup.html); keep the two in step.
+struct TzChoice { const char* posix; const char* name; };
+static const TzChoice TZ_CHOICES[] = {
+  { "EST5EDT,M3.2.0,M11.1.0", "US Eastern" },   { "CST6CDT,M3.2.0,M11.1.0", "US Central" },
+  { "MST7MDT,M3.2.0,M11.1.0", "US Mountain" },  { "MST7", "Arizona" },
+  { "PST8PDT,M3.2.0,M11.1.0", "US Pacific" },   { "AKST9AKDT,M3.2.0,M11.1.0", "Alaska" },
+  { "HST10", "Hawaii" },                         { "GMT0BST,M3.5.0/1,M10.5.0", "UK / Ireland" },
+  { "CET-1CEST,M3.5.0,M10.5.0/3", "Central Europe" }, { "AEST-10AEDT,M10.1.0,M4.1.0/3", "Australia East" },
+  { "JST-9", "Japan" },                          { "UTC0", "UTC" },
+};
+static const int TZ_COUNT = sizeof(TZ_CHOICES) / sizeof(TZ_CHOICES[0]);
+// Index of the current time zone in TZ_CHOICES, -1 if it's not one of them.
+inline int tzIndex(const String& tz) {
+  for (int i = 0; i < TZ_COUNT; i++) if (tz == TZ_CHOICES[i].posix) return i;
+  return -1;
+}
 void settingsSave();
 
 // Tire positions. Wheels: 0 FL, 1 FR, 2 RR, 3 RL. 2011-2017 cars never

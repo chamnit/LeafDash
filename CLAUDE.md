@@ -39,7 +39,7 @@ Run `make -C test` (and `make -C test ui` after any screen change) before handin
 
 ## Rules the owner set (don't change without asking)
 
-- **Never start LeafDash's own Wi-Fi network** unless the user turned it on in settings (`ownNet`) or chose Wi-Fi setup mode on the device. No automatic fallback network.
+- **Never start LeafDash's own Wi-Fi network** unless the user turned it on in settings (`ownNet`) or chose its setup network on the device (MENU → Setup network). No automatic fallback network.
 - Stored data is always metric and UTC (24-hour). Units, clock and date formats are display-only (screen, page, CSV download).
 - The board runs without a battery (powered from car USB): a trip is saved on shifting into Park, then "Trip saved" appears; plus a backup save every 5 min.
 - Wi-Fi is off while driving (once the clock is set) so it doesn't fight Bluetooth; back on in Park. Bluetooth is switched off while a web page is open and no dongle is connected (much faster pages).

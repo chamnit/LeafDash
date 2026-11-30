@@ -25,7 +25,7 @@ int tripSegments(float* out, int max){ int n=std::min(nS,max); for(int i=0;i<n;i
 uint32_t tripSegmentCount(){ return nS; }
 void settingsSwapTires(uint8_t a, uint8_t b){ std::swap(settings.tireMap[a],settings.tireMap[b]); }
 void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
-static float GIDKWH=3.4f; bool netJoining(){return false;} void netRetry(){} void tripNew(){} void tripEnd(const char*){}
+static float GIDKWH=3.4f; bool netJoining(){return false;} void netRetry(){} void settingsApplyTimezone(){} void tripNew(){} void tripEnd(const char*){}
 bool tripGidKwh(float& k){ k=GIDKWH; return GIDKWH>0; }
 
 static int problems=0; static int shot=0;

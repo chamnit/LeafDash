@@ -69,7 +69,7 @@ void tripGear(int8_t gear);
 // Close the current trip now (car off while still powered, or before a restart).
 void tripEnd(const char* why = "car off");
 
-// In Park: end this trip and start a new one right away (MENU -> New trip).
+// In Park: end this trip and start a new one right away (MENU -> Split trip).
 void tripNew();
 
 // Energy this trip by the car's own meter (GIDs, ~80 Wh each), for a second
