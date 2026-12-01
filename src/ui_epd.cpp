@@ -996,16 +996,17 @@ static void drawPicker() {
 }
 
 // ---------- Settings menu ----------
-// Main:        display settings, then Wi-Fi connection and Setup network,
-//              then Dongle, Tire positions, and Split trip last (kept away
-//              from the Wi-Fi lines, and it asks first), Done
+// Main:        display settings, Health trend, Split trip (asks first),
+//              Dongle, Tire positions, then the two Wi-Fi lines last (turn
+//              up from the top to reach them: Done, Setup network, Wi-Fi
+//              connection), Done
 // Screens:     one line per card (On/Off), Back
 // Main screen: one line per area (left upper, left lower, right 1-4), Back.
 //              OK on an area edits it in place: the rotary cycles its value,
 //              OK or EXIT keeps it.
 static const char* CARD_NAMES[8] = { "Trip", "Battery", "Cells", "Tires", "Recent trips", "Health trend", "Efficiency", "Link" };
 enum : int { ITEM_SCREENS, ITEM_MAIN, ITEM_TEMP, ITEM_DIST, ITEM_CLOCK, ITEM_TZ, ITEM_DATE, ITEM_CHARGE, ITEM_TREND,
-             ITEM_WIFI, ITEM_SETUP, ITEM_DONGLE, ITEM_TIRES, ITEM_SPLIT, ITEM_DONE, MAIN_ITEMS };
+             ITEM_SPLIT, ITEM_DONGLE, ITEM_TIRES, ITEM_WIFI, ITEM_SETUP, ITEM_DONE, MAIN_ITEMS };
 
 // One short line in the menu header for a few seconds after an action
 // ("Trying Wi-Fi...", "Park first").

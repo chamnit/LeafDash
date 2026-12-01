@@ -13,6 +13,7 @@
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <LittleFS.h>
+#include <Preferences.h>
 
 NetStatus netStatus;
 
@@ -465,6 +466,25 @@ static bool haveHotspot() { return settings.hsSsid.length() > 0; }
 //    2.4 GHz only) apart from "seen but wouldn't let us in" (password).
 static const char* targetName(StaTarget t) { return t == STA_HOME ? "home Wi-Fi" : "hotspot"; }
 
+// The phone hotspot's exact name as it was last joined (curly apostrophe and
+// all), kept in flash. With it, LeafDash joins straight away by name, without
+// a scan first. That matters for iPhones: their hotspot usually doesn't show
+// up in scans unless the phone's Personal Hotspot page is open, but it still
+// answers a device that asks for it by name.
+static String hsExact;
+static void hsExactLoad() {
+  Preferences p; p.begin("leafdash", true);
+  if (p.getString("hsFor", "") == settings.hsSsid) hsExact = p.getString("hsName", "");   // only for the hotspot set now
+  p.end();
+}
+static void hsExactSave(const String& name) {
+  if (name == hsExact) return;
+  hsExact = name;
+  Preferences p; p.begin("leafdash", false);
+  p.putString("hsName", name); p.putString("hsFor", settings.hsSsid);
+  p.end();
+}
+
 static String normName(const String& in) {
   String s = in;
   s.replace("\xE2\x80\x99", "'");                  // ’ (UTF-8) -> '
@@ -477,11 +497,20 @@ static String normName(const String& in) {
 static void startSta(StaTarget t) {
   WiFi.mode(netStatus.apOn ? WIFI_AP_STA : WIFI_STA);
   WiFi.setHostname(netHostName().c_str());          // name shown in the router's device list
-  WiFi.scanDelete();
-  WiFi.scanNetworks(true);                          // async
-  staScanning = staTrying = true;
   staTarget = t;
   staStartMs = lastStaAttempt = millis();
+  staTrying = true;
+  if (t == STA_HOTSPOT && hsExact.length() && staFails % 3 != 2) {
+    // Joined this hotspot before: ask for it by name right away (no scan).
+    // Every third try after failures scans instead, in case the phone was
+    // renamed.
+    staScanning = false; staBlind = false;
+    WiFi.begin(hsExact.c_str(), settings.hsPass.c_str());
+    return;
+  }
+  WiFi.scanDelete();
+  WiFi.scanNetworks(true);                          // async
+  staScanning = true;
 }
 
 static void staOff();
@@ -521,8 +550,11 @@ static void scanDone(int n, uint32_t now) {
     Serial.printf("[wifi] %s '%s' not seen (networks seen: %s)\n",
                   targetName(staTarget), want.c_str(), n > 0 ? seen.c_str() : "none");
     if (notSeen[staTarget] < 255) notSeen[staTarget]++;
-    if (notSeen[staTarget] % 4 != 0) { attemptFailed(now, -1); return; }
-    Serial.println("[wifi] trying it anyway in case it's hidden");
+    // A phone hotspot often hides from scans but answers when asked by name:
+    // always try it. Home Wi-Fi not seen means we're away: only every 4th time
+    // (in case it's a hidden network).
+    if (staTarget == STA_HOME && notSeen[staTarget] % 4 != 0) { attemptFailed(now, -1); return; }
+    Serial.println("[wifi] asking for it by name");
     WiFi.begin(want.c_str(), pass.c_str());
     staStartMs = now;
     return;
@@ -537,6 +569,7 @@ static void scanDone(int n, uint32_t now) {
 
 static void onStaConnected() {
   staTrying = false;
+  if (staTarget == STA_HOTSPOT) { const String n = WiFi.SSID(); if (n.length()) hsExactSave(n); }
   netStatus.staOn = true;
   netStatus.onHotspot = staTarget == STA_HOTSPOT;
   netStatus.ip = WiFi.localIP().toString();
@@ -587,6 +620,10 @@ static void serviceSta(uint32_t now) {
     uint32_t timeout = staTarget == STA_HOTSPOT ? HOTSPOT_TIMEOUT_MS : STA_TIMEOUT_MS;
     const wl_status_t st = WiFi.status();
     if (st == WL_CONNECTED) onStaConnected();
+    // Nobody answered to the name after a few rounds of asking: not there
+    // (off, or out of range). Give up early so the radio is free for
+    // Bluetooth, instead of waiting out the whole timeout.
+    else if (st == WL_NO_SSID_AVAIL && now - staStartMs > 7000) { staBlind = true; attemptFailed(now, (int)st); }
     else if (now - staStartMs > timeout || st == WL_CONNECT_FAILED) {
       // Seen in the scan but not joined: almost always the password.
       // Not seen and not joined: off, out of range or 5 GHz.
@@ -650,6 +687,7 @@ void netBegin(bool forceSetup) {
   WiFi.onEvent([](arduino_event_id_t, arduino_event_info_t info) { lastDropReason = info.wifi_sta_disconnected.reason; },
                ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
   netStatus.apName = makeApName();
+  hsExactLoad();
   setupMode = forceSetup;
   if (setupMode) {
     Serial.println("[wifi] setup mode");

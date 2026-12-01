@@ -117,11 +117,14 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 - **Date:** M/D/Y, D/M/Y or Y-M-D
 - **Charging screen:** on or off
 - **Health trend:** what the HEALTH TREND card plots (capacity in Ah, SOH or Hx) and what against (trips, date or odometer). The same choice as the battery-health chart on the web page: change it in either place
-- **Wi-Fi connection:** shows *home*, *hotspot* or *joining...*; otherwise *connect*. Press OK to look for home Wi-Fi and your phone hotspot right away (and keep looking for the hotspot for 5 minutes, even while driving, until the clock is set). Joining also sets the clock
-- **Setup network:** restart as LeafDash's own Wi-Fi network (**LeafDash-XXXX**), so your phone can join it and open the settings page (see Quick start). Use it when LeafDash isn't on your home Wi-Fi or hotspot. It asks first and saves your trip before restarting (Bluetooth is off in setup). Not while driving
+- **Split trip:** in Park, end and save this trip and start a new one right away. It asks first and shows the distance so far
 - **Dongle:** pick a different OBD dongle
 - **Tire positions:** match the pressures to the wheels after a tire rotation
-- **Split trip:** in Park, end and save this trip and start a new one right away. It asks first and shows the distance so far
+- **Wi-Fi connection:** shows *home*, *hotspot* or *joining...*; otherwise *connect*. Press OK to look for home Wi-Fi and your phone hotspot right away (and keep looking for the hotspot for 5 minutes, even while driving, until the clock is set). Joining also sets the clock
+- **Setup network:** restart as LeafDash's own Wi-Fi network (**LeafDash-XXXX**), so your phone can join it and open the settings page (see Quick start). Use it when LeafDash isn't on your home Wi-Fi or hotspot. It asks first and saves your trip before restarting (Bluetooth is off in setup). Not while driving
+- **Done**
+
+The two Wi-Fi lines are at the bottom: open the menu and turn the rotary **up** two or three clicks to reach them.
 
 Changes save immediately. The same settings are on the setup web page, where the time zone is picked from your phone.
 
@@ -307,7 +310,7 @@ Wi-Fi is off while driving (in Drive or Reverse), so it doesn't compete with the
 
 The board has no battery-backed clock, so it gets the time from:
 
-1. **Your phone's hotspot (no hardware).** Add your phone's hotspot on the setup page. For the first 10 minutes after each power-on, and again for 5 minutes once the car starts answering, while the clock isn't set, LeafDash keeps looking for it (every 12 s, even while driving), gets the internet time through it, then turns Wi-Fi off. To make it automatic on an iPhone, add a Shortcuts automation: **Automation → Bluetooth → [your Leaf's Bluetooth] → Is Connected → Set Personal Hotspot: On**, set to run immediately. The phone then turns its hotspot on whenever it connects to the car. Uses a few KB of data per drive.
+1. **Your phone's hotspot (no hardware).** Add your phone's hotspot on the setup page. For the first 10 minutes after each power-on, and again for 5 minutes once the car starts answering, while the clock isn't set, LeafDash keeps looking for it (every 12 s, even while driving), gets the internet time through it, then turns Wi-Fi off. After the first time it joins, it remembers the hotspot's exact name and asks for it by name straight away. That matters on iPhones: the hotspot usually doesn't show up in Wi-Fi scans unless the phone's Personal Hotspot page is open, but it still answers a device that asks for it by name. If it isn't joining, open that page on the phone once, or press **MENU → Wi-Fi connection** to try again right away. To make it automatic on an iPhone, add a Shortcuts automation: **Automation → Bluetooth → [your Leaf's Bluetooth] → Is Connected → Set Personal Hotspot: On**, set to run immediately. The phone then turns its hotspot on whenever it connects to the car. Uses a few KB of data per drive.
 2. **A DS3231 clock module (about $3).** Keeps time on its own coin cell. Every trip gets a date, anywhere.
    - CrowPanel: wire it to the 4-pin header marked GND / 3V3 / IO41 / IO40: GND→GND, VCC→3V3, **SDA→IO41, SCL→IO40**.
    - OLED build: put it on the same SDA/SCL pins as the OLED (GPIO 21/22).
@@ -413,7 +416,7 @@ Most people never need these. Settings marked "default" can also be changed on t
 - **"Trip saved" never appears / no distance:** the dongle may not support listen mode (`ATMA`), which reading the gear and odometer needs. The serial log shows `[odo] not seen`. The trip is still saved each time the car stops (power near zero for 5 s), just without the confirmation screen.
 - **Tires, gear or odometer not working:** open the trips page and expand **Diagnostics**. It shows the raw replies from the car for each source LeafDash tried (TPMS broadcast, instrument cluster, body control module). Tire sensors only start reporting after ~500 ft of driving.
 - **Hotspot not joining / no date:** the LINK page's Wi-Fi line says why:
-  - *hotspot not seen*: LeafDash only sees 2.4 GHz networks. On iPhone turn on **Settings → Personal Hotspot → Maximize Compatibility**. Also check the hotspot is on and "Allow Others to Join" is enabled. The serial log lists every network it did see.
+  - *hotspot not found*: nothing answered to the hotspot's name. For the very first join, open **Settings → Personal Hotspot** on the iPhone and leave it open until LeafDash joins; after that it finds the hotspot by name. LeafDash only sees 2.4 GHz networks. On iPhone turn on **Settings → Personal Hotspot → Maximize Compatibility**. Also check the hotspot is on and "Allow Others to Join" is enabled. The serial log lists every network it did see.
   - *hotspot: password?*: the network was found but wouldn't let LeafDash in. Re-enter the password on the setup page.
   - *joined, no internet time*: connected, but the hotspot has no internet (or blocks time servers).
   - Name matching ignores upper/lower case and the iPhone's curly apostrophe (Sonny’s vs Sonny's).
