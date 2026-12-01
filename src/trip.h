@@ -25,14 +25,15 @@ struct TripLive {
 };
 extern TripLive tripLive;
 
-// Efficiency per odometer step (1 mi or 1 km, the car's own unit) for the
+// Efficiency per quarter mile (or quarter km, in the display unit) for the
 // current trip, oldest first. Each value is metres per kWh of net energy
-// (out minus regen) for that step; SEG_REGEN means it took no net energy
-// (downhill). The partial first step of a trip is left out.
+// (out minus regen) for that stretch; SEG_REGEN means it took no net energy
+// (downhill).
 static const int SEG_MAX = 120;
 static const float SEG_REGEN = 1e9f;
 int tripSegments(float* out, int max);
-uint32_t tripSegmentCount();     // total steps this trip (changes when a new one is added)
+uint32_t tripSegmentCount();     // total bars this trip (changes when a new one is added)
+float tripSegmentMetres();       // length of one bar, metres
 
 // Charging: car on, in Park, energy flowing into the pack for 20 s.
 struct ChargeLive {

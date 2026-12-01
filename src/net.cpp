@@ -267,7 +267,7 @@ static void sendTripsCsv() {
       num(r.cellLowMv, r.cellLowMv, 0) + "," + num(r.cellLowNo, r.cellLowNo, 0) + "," +
       num(r.psiLo2, r.psiLo2 / 2.0, 1) + "," + num(r.psiHi2, r.psiHi2 / 2.0, 1) + "," +
       num(r.v12Low10mV, r.v12Low10mV / 100.0, 2) + "," +
-      num(r.ah100, r.ah100 / 100.0, 2) + "," + num(r.hx100, r.hx100 / 100.0, 2) + "," + num(r.ah100 || r.sohLbc100, tripSoh(r), 1) + "," +
+      num(r.ah100, r.ah100 / 100.0, 2) + "," + num(r.hx100, r.hx100 / 100.0, 2) + "," + num(r.ah100 || r.sohLbc100, tripSoh(r), 2) + "," +
       num(r.qcCount != COUNT_NONE, r.qcCount, 0) + "," + num(r.l1l2Count != COUNT_NONE, r.l1l2Count, 0) + "," +
       num(r.coveragePct != COVER_NONE, r.coveragePct, 0) + "," + num(r.fw, r.fw, 0) + "\n";
     chunk += line;

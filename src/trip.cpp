@@ -163,11 +163,29 @@ static bool distanceEstimate(uint32_t& startM, uint32_t& endM) {
 static void tripDistanceUpdate();
 
 // Per-step efficiency ring buffer (see tripSegments()).
+// One bar per quarter of the display unit (0.25 mi or 0.25 km), from the
+// live trip distance: wheel speed between odometer steps where the car gives
+// it (2011-2017, once calibrated), else rolling time, re-anchored at every
+// odometer step. Energy is shared out by distance when one update covers
+// more than a bar (the estimate catching up at a step).
 static float segs[SEG_MAX];
 static uint32_t segCount = 0;
-static uint32_t segOdoM = ODO_NONE;     // odometer (metres) where the current step began
+static float segLenM = 402.336f;        // bar length in metres
+static float segStartM = -1;            // trip distance where the current bar began (-1 = not yet)
 static float segNetWh = 0;              // net energy at that point
-static bool segStarted = false;         // first odometer step seen (partial step skipped)
+
+static void segUpdate(float d) {
+  const float net = tripLive.whUsed - tripLive.whIn;
+  if (segStartM < 0) { segStartM = d; segNetWh = net; return; }
+  if (d <= segStartM) return;           // estimate stepped back at an odometer step: wait
+  while (d - segStartM >= segLenM) {
+    const float wh = (net - segNetWh) * segLenM / (d - segStartM);
+    segs[segCount % SEG_MAX] = wh > 0.5f ? segLenM / (wh / 1000.0f) : SEG_REGEN;
+    segCount++;
+    segNetWh += wh; segStartM += segLenM;
+  }
+}
+float tripSegmentMetres() { return segLenM; }
 
 int tripSegments(float* out, int max) {
   const int n = (int)std::min<uint32_t>(segCount, std::min(max, SEG_MAX));
@@ -295,7 +313,8 @@ static void start() {
   lastAccSeen = leaf.accAt; lastOutsideSeen = leaf.outsideAt;
   climateWh = auxWh = 0; accSeen = false;
   coveredMs = driveMs = 0; lastG2Seen = leaf.g2At;
-  segCount = 0; segOdoM = ODO_NONE; segNetWh = 0; segStarted = false;
+  segCount = 0; segStartM = -1; segNetWh = 0;
+  segLenM = 0.25f * (distUnit() == ODO_KM ? 1000.0f : 1609.344f);
   outsideSum = 0; outsideN = 0;
   Serial.printf("[trip] %u started, SOC %.1f%%\n", (unsigned)rec.id, leaf.socPct);
 }
@@ -506,6 +525,7 @@ static void tripDistanceUpdate() {
   rec.odoStartM = a; rec.odoEndM = b;
   tripLive.distanceM = (float)(b - a);
   tripLive.distanceKnown = true;
+  segUpdate(tripLive.distanceM);
 }
 
 bool tripWantsOdometer() { return tripLive.active && wantOdo; }
@@ -573,18 +593,6 @@ void tripOdometer(bool ok, uint32_t odo, uint8_t units) {
     rollAtRead = rollMs;
     rawAtRead = rawInt;
     tripDistanceUpdate();
-    // Odometer stepped: close the step and record its efficiency.
-    const float net = tripLive.whUsed - tripLive.whIn;
-    if (segOdoM == ODO_NONE) { segOdoM = m; segNetWh = net; }
-    else if (m > segOdoM) {
-      if (segStarted) {
-        const float wh = net - segNetWh;
-        segs[segCount % SEG_MAX] = wh > 1.0f ? (m - segOdoM) / (wh / 1000.0f) : SEG_REGEN;
-        segCount++;
-      }
-      segStarted = true;          // the first step began mid-unit: skipped
-      segOdoM = m; segNetWh = net;
-    }
   }
   if (parkSavePending && tripLive.active) {
     parkSavePending = false;

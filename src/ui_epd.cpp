@@ -263,7 +263,7 @@ static bool forceFull = false;
 //   MENU    on-device settings
 //   CHARGE  shown by itself while charging (if turned on)
 enum Mode : uint8_t { MODE_DATA, MODE_SAVED, MODE_STATUS, MODE_PICKER, MODE_SETUP, MODE_MENU, MODE_CHARGE };
-enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_TIRES, MENU_SETUP, MENU_SPLIT };
+enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_TIRES, MENU_SETUP, MENU_SPLIT, MENU_TREND };
 static MenuLevel menu = MENU_NONE;
 static uint8_t menuSel = 0;
 static bool slotEdit = false;              // MENU_SLOTS: turning the rotary changes the selected area
@@ -520,22 +520,22 @@ static void drawDetail() {
   const bool g1 = fresh(leaf.g1, leaf.g1At);
   const bool g2 = fresh(leaf.g2, leaf.g2At);
   const bool g4 = fresh(leaf.g4, leaf.g4At);
-  // Cell voltages live on the CELLS card, so this one has room for Hx.
+  // Cell voltages live on the CELLS card, so this one has room for SOH and Hx.
   row(38,  2, W - 2, "Capacity",   val(g1, String(leaf.ah, 2) + " Ah"));
-  row(58,  2, W - 2, "Hx",         val(g1, String(leaf.hxPct, 2) + " %"));
+  row(58,  2, W - 2, "SOH / Hx",   val(g1, String(leaf.sohPct, 2) + " / " + String(leaf.hxPct, 2) + " %"));
   row(78,  2, W - 2, "Pack",       val(g2, String(leaf.packV, 1) + " V"));
   row(98,  2, W - 2, "Pack temp",  val(g4, fmtTemp(leaf.tMin) + " - " + fmtTemp(leaf.tMax) + " " + tempUnit()));
   row(117, 2, W - 2, "12V battery", val(g1 && leaf.v12 > 0, String(leaf.v12, 2) + " V"));
 }
 
-// Energy: net (out of the pack minus regen), with the regen part after it.
+// kWh: net (out of the pack minus regen), with the regen part after it.
 // Efficiency: distance per net kWh, like Leaf Spy's trip figure; in
 // parentheses, the same from the car's GIDs (its own energy meter, ~80 Wh
 // each), once enough are used to mean something. gidKwh <= 0 = none.
 static void tripRows(bool distOk, float metres, float netKwh, float regenKwh, float gidKwh, float socUsed, uint32_t minutes) {
   const float dist = metresTo(metres);
   row(38,  2, W - 2, "Distance",   val(distOk, fmtDist(dist) + " " + distName()));
-  row(58,  2, W - 2, "Energy",     String(netKwh, 1) + " kWh" + (regenKwh >= 0.05f ? ", " + String(regenKwh, 1) + " regen" : String("")));
+  row(58,  2, W - 2, "kWh",        String(netKwh, 1) + " net" + (regenKwh >= 0.05f ? ", " + String(regenKwh, 1) + " regen" : String("")));
   String eff = "--";
   if (distOk && netKwh > 0.05f) {
     eff = String(dist / netKwh, 1);
@@ -680,50 +680,96 @@ static void drawTrips() {
   }
 }
 
-// ---------- HEALTH TREND: capacity over recent trips ----------
+// ---------- HEALTH TREND: capacity, SOH or Hx over recent trips ----------
+// What it plots follows the web page's battery-health chart choice
+// (settings.chart = "y,x,fit"), set there or in MENU -> Health trend:
+//   y: ah, soh, hx     x: trip (evenly spaced), date, odo (others: by trip)
+static int trendY() {
+  const char* c = settings.chart.c_str();
+  return !strncmp(c, "soh,", 4) ? 1 : !strncmp(c, "hx,", 3) ? 2 : 0;
+}
+static int trendX() {                            // default (nothing chosen yet): odometer, like the web page
+  const char* c = strchr(settings.chart.c_str(), ',');
+  if (!c) return 2;
+  c++;
+  return !strncmp(c, "date", 4) ? 1 : !strncmp(c, "trip", 4) ? 0 : !strncmp(c, "odo", 3) ? 2 : 0;
+}
+static const char* TREND_Y_KEY[3] = { "ah", "soh", "hx" };
+static const char* TREND_Y_NAME[3] = { "Capacity", "SOH", "Hx" };
+static const char* TREND_X_KEY[3] = { "trip", "date", "odo" };
+static const char* TREND_X_NAME[3] = { "trips", "date", "odometer" };
+static void setTrend(int y, int x) {
+  const bool fit = strstr(settings.chart.c_str(), ",fit") != nullptr;
+  settings.chart = String(TREND_Y_KEY[y]) + "," + TREND_X_KEY[x] + (fit ? ",fit" : "");
+  settingsSave();
+}
+
 static void drawTrend() {
   header("HEALTH TREND");
   static const int MAXP = 60;
   static uint32_t cachedCount = UINT32_MAX;
-  static float ah[MAXP];
-  static int np = 0;
+  static char cachedChart[24] = "?";
+  static float ys[MAXP], xs[MAXP];
+  static int np = 0, xUsed = 0;
+  const int yk = trendY(), xk = trendX();
   uint32_t n = storageTripCount();
-  if (n != cachedCount) {                       // newest MAXP trips with a capacity reading, oldest first
-    cachedCount = n; np = 0;
-    float tmp[MAXP];
-    for (uint32_t i = n; i-- > 0 && np < MAXP;) { TripRec r; if (storageReadTrip(i, r) && r.ah100) tmp[np++] = r.ah100 / 100.0f; }
-    for (int i = 0; i < np; i++) ah[i] = tmp[np - 1 - i];
+  if (n != cachedCount || strncmp(settings.chart.c_str(), cachedChart, sizeof cachedChart)) {   // newest MAXP trips with a reading, oldest first
+    cachedCount = n; strncpy(cachedChart, settings.chart.c_str(), sizeof cachedChart - 1); np = 0;
+    float ty[MAXP], tx[MAXP];
+    bool allX = true;
+    for (uint32_t i = n; i-- > 0 && np < MAXP;) {
+      TripRec r;
+      if (!storageReadTrip(i, r) || (r.flags & TRIP_CHARGE)) continue;
+      float y = 0;
+      if (yk == 0) y = r.ah100 / 100.0f;
+      else if (yk == 1) y = r.sohLbc100 ? r.sohLbc100 / 100.0f : (r.ah100 && settings.newPackAh > 0 ? r.ah100 / 100.0f / settings.newPackAh * 100 : 0);
+      else y = r.hx100 / 100.0f;
+      if (y <= 0) continue;
+      float x = -1;
+      if (xk == 1 && r.startEpoch) x = r.startEpoch / 86400.0f;                 // days
+      if (xk == 2 && r.odoEndM != ODO_NONE) x = metresTo(r.odoEndM);
+      if (xk != 0 && x < 0) allX = false;
+      ty[np] = y; tx[np] = x; np++;
+    }
+    xUsed = allX ? xk : 0;                       // a trip without a date / odometer: show all by trip
+    for (int i = 0; i < np; i++) { ys[i] = ty[np - 1 - i]; xs[i] = xUsed ? tx[np - 1 - i] : (float)i; }
   }
   if (np < 2) { text(&FreeSans9pt7b, 2, 60, "Needs a few trips first"); return; }
-  float lo = ah[0], hi = ah[0];
-  for (int i = 1; i < np; i++) { lo = std::min(lo, ah[i]); hi = std::max(hi, ah[i]); }
+  float lo = ys[0], hi = ys[0];
+  for (int i = 1; i < np; i++) { lo = std::min(lo, ys[i]); hi = std::max(hi, ys[i]); }
   lo = floorf(lo * 10 - 1) / 10; hi = ceilf(hi * 10 + 1) / 10;
+  const float xlo = xs[0], xhi = xs[np - 1] > xs[0] ? xs[np - 1] : xs[0] + 1;
   // Axis labels right-aligned left of the axis; the chart starts after the wider one.
   const String sHi = String(hi, 1), sLo = String(lo, 1);
   const int x0 = std::max(textWidth(&FreeSans9pt7b, sHi), textWidth(&FreeSans9pt7b, sLo)) + 5, y0 = 26, w = W - 2 - x0, h = 70;
   cv.drawFastVLine(x0, y0, h, 1);
   cv.drawFastHLine(x0, y0 + h, w, 1);
+  auto px = [&](int i) { return x0 + (int)lroundf((xs[i] - xlo) / (xhi - xlo) * w); };
+  auto py = [&](int i) { return y0 + (int)((hi - ys[i]) / (hi - lo) * h); };
   for (int i = 1; i < np; i++) {
-    int xa = x0 + (i - 1) * w / (np - 1), xb = x0 + i * w / (np - 1);
-    int ya = y0 + (int)((hi - ah[i - 1]) / (hi - lo) * h), yb = y0 + (int)((hi - ah[i]) / (hi - lo) * h);
-    cv.drawLine(xa, ya, xb, yb, 1);
-    cv.drawLine(xa, ya + 1, xb, yb + 1, 1);
+    cv.drawLine(px(i - 1), py(i - 1), px(i), py(i), 1);
+    cv.drawLine(px(i - 1), py(i - 1) + 1, px(i), py(i) + 1, 1);
   }
   text(&FreeSans9pt7b, x0 - 3, y0 + 10, sHi, true);
   text(&FreeSans9pt7b, x0 - 3, y0 + h, sLo, true);
-  const float delta = ah[np - 1] - ah[0];
-  text(&FreeSans9pt7b, 2, 117, "Ah, last " + String(np) + " trips");
-  text(&FreeSans9pt7b, W - 2, 117, (delta >= 0 ? "+" : "") + String(delta, 1) + " Ah", true);
+  const float delta = ys[np - 1] - ys[0];
+  const char* unit = yk == 0 ? " Ah" : "%";
+  static const char* Y_SHORT[3] = { "Ah", "SOH", "Hx" };
+  text(&FreeSans9pt7b, 2, 117, String(Y_SHORT[yk]) + " by " + TREND_X_NAME[xUsed]);
+  text(&FreeSansBold9pt7b, W - 2, 117, (delta >= 0 ? "+" : "") + String(delta, 2) + unit, true);
 }
 
 // ---------- EFFICIENCY ----------
-// While driving: one bar per odometer step (1 mi or 1 km) of this trip, with
-// the trip average as a dotted line and a big number. Each bar is exact
-// distance over the energy measured for it, so it's steadier than an
-// instant reading. Parked: the same chart for recent trips (1 bar = 1 trip).
+// While driving: one bar per quarter mile (or km) of this trip, with
+// the trip average as a dotted line and a big number. Each bar is the
+// distance over the energy used for it, so it's steadier than an instant
+// reading. Bars are finest with wheel speed (2011-2017, once calibrated);
+// otherwise the distance between odometer steps is estimated. Parked: the same chart for recent trips (1 bar = 1 trip).
 static void effChart(const float* v, int n, float avg, const char* barLabel, const String& empty1, const String& empty2) {
   const int x0 = 110, x1 = W - 2, yTop = 24, yBase = 104;
-  const int maxBars = 30;
+  // As many bars as fit at 2 px each (1 px bar, 1 px gap): about 60, so
+  // 15 mi of quarter-mile bars. Fewer bars get wider, up to 16 px.
+  const int maxBars = (x1 - (x0 + 14)) / 2;
   if (n > maxBars) { v += n - maxBars; n = maxBars; }
   float top = 5;                                             // scale: at least 5 per kWh
   for (int i = 0; i < n; i++) if (v[i] < SEG_REGEN / 2) top = std::max(top, v[i]);
@@ -736,12 +782,14 @@ static void effChart(const float* v, int n, float avg, const char* barLabel, con
     text(&FreeSans9pt7b, (x0 + x1) / 2 - textWidth(&FreeSans9pt7b, empty2) / 2, 80, empty2);
   }
   const int barsX = x0 + textWidth(&FreeSans9pt7b, String((int)top)) + 4;   // bars start right of the scale label
-  const int slot = n ? std::min(16, (x1 - barsX) / std::max(n, 1)) : 0;
-  const int bw = std::max(2, slot - 1);
+  if (n > (x1 - barsX) / 2) { v += n - (x1 - barsX) / 2; n = (x1 - barsX) / 2; }
+  const int slot = n ? std::max(2, std::min(16, (x1 - barsX) / n)) : 0;
+  const int bw = std::max(1, slot - 1);
   for (int i = 0; i < n; i++) {
     const int x = x1 - (n - i) * slot;
     if (v[i] >= SEG_REGEN / 2) {                             // took no energy (downhill): hollow, full height
-      cv.drawRect(x, yTop, bw, yBase - yTop, 1);
+      if (bw >= 3) cv.drawRect(x, yTop, bw, yBase - yTop, 1);
+      else for (int y = yTop; y < yBase; y += 3) cv.drawFastVLine(x, y, 1, 1);   // too thin to be hollow: dotted
       continue;
     }
     const int h = (int)lroundf(v[i] / top * (yBase - yTop));
@@ -755,11 +803,15 @@ static void effChart(const float* v, int n, float avg, const char* barLabel, con
   text(&FreeSans9pt7b, x1, 117, barLabel, true);
 }
 
-static void effLeft(float avg, const char* what, const String& line2, const String& line3) {
+// Left side: the big number and its unit, what it is, then two more lines.
+// The bold line is efficiency since the last charge ("charge 3.9").
+static void effLeft(float avg, const String& what, const String& line3) {
   text(&FreeSansBold18pt7b, 2, 48, avg > 0 ? String(avg, 1) : String("--"));
   text(&FreeSans9pt7b, 2, 65, String(distName()) + "/kWh");
-  text(&FreeSans9pt7b, 2, 81, what);
-  text(&FreeSansBold9pt7b, 2, 99, fitText(&FreeSansBold9pt7b, line2, 100));
+  text(&FreeSans9pt7b, 2, 81, fitText(&FreeSans9pt7b, what, 102));
+  float ce, cm;
+  const String chg = chargeEfficiency(ce, cm) ? "charge " + String(metresTo(ce), 1) : String("charge --");
+  text(&FreeSansBold9pt7b, 2, 99, fitText(&FreeSansBold9pt7b, chg, 100));
   text(&FreeSans9pt7b, 2, 117, fitText(&FreeSans9pt7b, line3, 102));
   logBox(105, 22, 1, H - 22, "[divider eff]"); cv.drawFastVLine(105, 22, H - 22, 1);
 }
@@ -767,7 +819,6 @@ static void effLeft(float avg, const char* what, const String& line2, const Stri
 static void drawEffPage() {
   static float v[SEG_MAX];
   header("EFFICIENCY");
-  const char* carUnit = settings.carUnits == ODO_KM ? "km" : "mi";
   if (tripLive.active) {
     const int n = tripSegments(v, SEG_MAX);
     for (int i = 0; i < n; i++) if (v[i] < SEG_REGEN / 2) v[i] = metresTo(v[i]);   // m/kWh -> mi/kWh or km/kWh
@@ -775,9 +826,10 @@ static void drawEffPage() {
     const float avg = tripLive.distanceKnown && net > 0.05f ? metresTo(tripLive.distanceM) / net : -1;
     String heat = tripLive.whUsed > 50 && tripLive.climateWh > 0
                 ? "HVAC " + String((int)lroundf(tripLive.climateWh * 100 / tripLive.whUsed)) + "%" : String("");
-    effLeft(avg, "trip avg", tripLive.distanceKnown ? String(metresTo(tripLive.distanceM), 1) + " " + distName() : String("--"), heat);
-    effChart(v, n, avg, (String("1 bar = 1 ") + carUnit).c_str(), "Bars start after",
-             String("the first ") + (settings.carUnits == ODO_KM ? "km" : "mile"));
+    effLeft(avg, tripLive.distanceKnown ? "trip, " + String(metresTo(tripLive.distanceM), 1) + " " + distName() : String("trip"), heat);
+    const String bar = "1 bar = " + String(metresTo(tripSegmentMetres()), 2) + " " + distName();
+    effChart(v, n, avg, bar.c_str(), "Bars start after",
+             String("the first ") + String(metresTo(tripSegmentMetres()), 2) + " " + distName());
     return;
   }
   // Parked: recent trips (cached until a trip is added).
@@ -805,7 +857,7 @@ static void drawEffPage() {
   for (int i = 0; i < nTrips; i++) shown[i] = metresTo(tv[i]);
   const float avg = wavg > 0 ? metresTo(wavg) : -1;
   effLeft(lastEff > 0 ? metresTo(lastEff) : -1, "last trip",
-          avg > 0 ? "avg " + String(avg, 1) : String(""), nTrips ? String(nTrips) + " trips" : String("no trips yet"));
+          avg > 0 ? "avg " + String(avg, 1) : String("no trips yet"));
   effChart(shown, nTrips, avg, "1 bar = 1 trip", "Drive somewhere", "to see trips here");
 }
 
@@ -952,7 +1004,7 @@ static void drawPicker() {
 //              OK on an area edits it in place: the rotary cycles its value,
 //              OK or EXIT keeps it.
 static const char* CARD_NAMES[8] = { "Trip", "Battery", "Cells", "Tires", "Recent trips", "Health trend", "Efficiency", "Link" };
-enum : int { ITEM_SCREENS, ITEM_MAIN, ITEM_TEMP, ITEM_DIST, ITEM_CLOCK, ITEM_TZ, ITEM_DATE, ITEM_CHARGE,
+enum : int { ITEM_SCREENS, ITEM_MAIN, ITEM_TEMP, ITEM_DIST, ITEM_CLOCK, ITEM_TZ, ITEM_DATE, ITEM_CHARGE, ITEM_TREND,
              ITEM_WIFI, ITEM_SETUP, ITEM_DONGLE, ITEM_TIRES, ITEM_SPLIT, ITEM_DONE, MAIN_ITEMS };
 
 // One short line in the menu header for a few seconds after an action
@@ -967,6 +1019,7 @@ static int menuCount() {
     case MENU_PAGES:  return 8 + 1;
     case MENU_SLOTS:  return SLOT_COUNT + 1;
     case MENU_TIRES:  return 5;                    // four wheels + Reset
+    case MENU_TREND:  return 3;                    // shows, against, Back
     default:          return MAIN_ITEMS;
   }
 }
@@ -979,6 +1032,12 @@ static void menuItem(int i, String& label, String& value) {
     return;
   }
 
+  if (menu == MENU_TREND) {
+    if (i == 0) { label = "Shows"; value = TREND_Y_NAME[trendY()]; }
+    else if (i == 1) { label = "Against"; value = TREND_X_NAME[trendX()]; }
+    else label = "Back";
+    return;
+  }
   if (menu == MENU_SLOTS) {
     if (i < SLOT_COUNT) {
       label = slotName(i);
@@ -1003,6 +1062,7 @@ static void menuItem(int i, String& label, String& value) {
     }
     case ITEM_DATE: label = "Date"; value = settings.dateFmt == 1 ? "D/M/Y" : settings.dateFmt == 2 ? "Y-M-D" : "M/D/Y"; break;
     case ITEM_CHARGE: label = "Charging screen"; value = settings.chargeScreen ? "On" : "Off"; break;
+    case ITEM_TREND: label = "Health trend"; value = String(trendY() == 0 ? "Ah" : TREND_Y_NAME[trendY()]) + "  >"; break;
     case ITEM_WIFI:
       label = "Wi-Fi connection";
       value = netStatus.staOn ? (netStatus.onHotspot ? "hotspot" : "home") : netJoining() ? "joining..." : "connect";
@@ -1139,7 +1199,7 @@ static void drawMenu() {
   if (menu == MENU_TIRES) { drawTirePositions(); return; }
   if (menu == MENU_SETUP) { drawSetupConfirm(); return; }
   if (menu == MENU_SPLIT) { drawSplitConfirm(); return; }
-  text(&FreeSansBold9pt7b, 2, 14, menu == MENU_PAGES ? "SCREENS" : menu == MENU_SLOTS ? "MAIN SCREEN" : "SETTINGS");
+  text(&FreeSansBold9pt7b, 2, 14, menu == MENU_PAGES ? "SCREENS" : menu == MENU_SLOTS ? "MAIN SCREEN" : menu == MENU_TREND ? "HEALTH TREND" : "SETTINGS");
   text(&FreeSans9pt7b, W - 2, 14, noteShowing() ? menuNote : slotEdit ? "turn, then OK" : menu == MENU_SLOTS ? "OK: edit" : "OK: change", true);
   logBox(0, 19, W, 1, "[header line]"); cv.drawFastHLine(0, 19, W, 1);
   const int items = menuCount(), rows = 5;
@@ -1167,6 +1227,12 @@ static void menuActivate() {
     else { menu = MENU_MAIN; menuSel = ITEM_SCREENS; }
     return;
   }
+  if (menu == MENU_TREND) {
+    if (menuSel == 0) setTrend((trendY() + 1) % 3, trendX());
+    else if (menuSel == 1) setTrend(trendY(), (trendX() + 1) % 3);
+    else { menu = MENU_MAIN; menuSel = ITEM_TREND; }
+    return;
+  }
   if (menu == MENU_SLOTS) {
     if (menuSel < SLOT_COUNT) slotEdit = true;          // start editing this area in place
     else { menu = MENU_MAIN; menuSel = ITEM_MAIN; }
@@ -1187,6 +1253,7 @@ static void menuActivate() {
     }
     case ITEM_DATE: settings.dateFmt = (settings.dateFmt + 1) % 3; settingsSave(); break;
     case ITEM_CHARGE: settings.chargeScreen = !settings.chargeScreen; settingsSave(); break;
+    case ITEM_TREND: menu = MENU_TREND; menuSel = 0; break;
     case ITEM_WIFI:
       if (netStatus.staOn) note("Already connected");
       else { netRetry(); note("Connecting..."); }
@@ -1307,6 +1374,7 @@ static void onPress(int pin) {
       case KEY_EXIT: case KEY_MENU:
         if (menu == MENU_SLOTS) { menu = MENU_MAIN; menuSel = ITEM_MAIN; }
         else if (menu == MENU_PAGES) { menu = MENU_MAIN; menuSel = ITEM_SCREENS; }
+        else if (menu == MENU_TREND) { menu = MENU_MAIN; menuSel = ITEM_TREND; }
         else menu = MENU_NONE;
         break;
     }
@@ -1318,15 +1386,23 @@ static void onPress(int pin) {
     else if (pin == KEY_UP || pin == KEY_DOWN) { statusShown = false; wakeUntil = millis() + WAKE_MS; }   // browse the screens
     return;
   }
-  // EXIT (back) on any screen while not driving: the connection screen, which
-  // shows what the link is doing and lets OK pick a different dongle.
-  if (pin == KEY_EXIT && !tripLive.moving) { statusShown = true; wakeUntil = 0; forceFull = true; return; }
+  // EXIT (back): from any card, back to the main LEAF screen. On the main
+  // screen with no live connection: the connection screen (shows what the
+  // link is doing; OK there picks a dongle). Connected: stay on main (and
+  // do a full refresh, which clears ghosting).
+  if (pin == KEY_EXIT) {
+    forceFull = true;
+    if (page != PAGE_MAIN) { page = PAGE_MAIN; wakeUntil = millis() + WAKE_MS; return; }
+    if (!carAnswering() && !tripLive.moving) { statusShown = true; wakeUntil = 0; return; }
+    wakeUntil = millis() + WAKE_MS;
+    return;
+  }
   if (m != MODE_DATA) { wakeUntil = millis() + WAKE_MS; return; }   // first press just wakes the pages
   wakeUntil = millis() + WAKE_MS;
   switch (pin) {
     case KEY_DOWN: stepPage(+1); break;
     case KEY_UP:   stepPage(-1); break;
-    case KEY_OK: case KEY_EXIT: forceFull = true; break;   // clear ghosting (EXIT only reaches here while driving)
+    case KEY_OK: forceFull = true; break;                   // clear ghosting
   }
 }
 

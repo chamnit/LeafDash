@@ -188,7 +188,7 @@ function showPack(){
   var s=set(),live=S.live,last=null,dr=drives();
   for(var i=dr.length-1;i>=0;i--){if(dr[i].soc1>0){last=dr[i];break}}
   var soc=live?S.soc:(last?last.soc1:null);
-  var kwh=live?S.kwh:(last&&last.g1?last.g1*0.08:null);
+  var kwh=live?S.kwh:(last&&last.g1?last.g1*0.0775:null);
   $('pack').className='pack'+(live?'':' off');
   $('fill').style.width=(soc>0?Math.max(2,Math.min(100,soc)):0)+'%';
   var k=$('kwh'),sc=$('soc');
@@ -206,8 +206,8 @@ function showPack(){
   var ef=wavg(dr.slice(-10)),F=[];
   $('range').innerHTML=kwh&&ef?'About '+Math.round(kwh*ef)+' '+du()+' left <span>at your recent '+f(ef,1)+' '+du()+'/kWh</span>':'';
   var soh=live?S.soh:(last?last.soh:null),hx=live?S.hx:(last?last.hx:null);
-  if(soh)F.push([f(soh,1)+'%','battery health (SOH)']);
-  if(hx)F.push([f(hx,1)+'%','Hx']);
+  if(soh)F.push([f(soh,2)+'%','battery health (SOH)']);
+  if(hx)F.push([f(hx,2)+'%','Hx']);
   if(live&&S.tMax!==undefined)F.push([tC(S.tMax)+tUn(),'pack temperature']);
   if(live&&S.out!==undefined)F.push([tC(S.out)+tUn(),'outside']);
   if(S.psiLo)F.push([Math.round(S.psiLo)+'–'+Math.round(S.psiHi),'tires, psi']);
@@ -327,9 +327,9 @@ function showHealth(){
   else {tk=[];for(var j=0;j<4;j++){var v=lo+(hi-lo)*j/3;tk.push([v,(xk=='odo'?Math.round(v).toLocaleString():xk=='trip'?'#'+Math.round(v):Math.round(v))+(xk=='out'||xk=='packt'?tUn():'')])}}
   var xlab=function(p){return xk=='date'?day(p.t.start):xk=='trip'?'Trip '+p.t.id:xk=='odo'?Math.round(p.x).toLocaleString()+' '+du():xk=='out'||xk=='packt'?p.x+tUn():p.x+' '+xd[0].toLowerCase()};
   chart($('healthChart'),{x:xs,y:hy,r:xd[2]&&!fit?2.5:3.5,y0:r3[0],y1:r3[1],yn:r3[2],line:xd[2]&&!fit?hp.map(function(p){return [p.x,p.y]}):null,fit:fit,lineColor:'var(--green)',dot:'var(--green)',op:.6,
-    xticks:tk,label:yk[0]+' against '+xd[0].toLowerCase(),yfmt:function(v){return f(v,1)},h:200,tip:function(i){return xlab(hp[i])+': '+f(hy[i],1)+' '+yk[1]}});
+    xticks:tk,label:yk[0]+' against '+xd[0].toLowerCase(),yfmt:function(v){return f(v,1)},h:200,tip:function(i){return xlab(hp[i])+': '+f(hy[i],2)+' '+yk[1]}});
   var byT=hp.slice().sort(function(a,b){return (a.t.start||a.t.id)-(b.t.start||b.t.id)}),a=byT[0],b=byT[byT.length-1],ch=b.y-a.y,u=yk[1]=='%'?' points':' Ah';
-  $('healthSub').textContent=yk[0]+' from each drive, against '+xd[0].toLowerCase()+'. Latest '+f(b.y,1)+(yk[1]=='%'?'%':' Ah')+', '+(ch>=0?'up ':'down ')+f(Math.abs(ch),1)+u+' since '+(a.t.start?day(a.t.start):'your first logged drive')+'.'+fitTxt+note;
+  $('healthSub').textContent=yk[0]+' from each drive, against '+xd[0].toLowerCase()+'. Latest '+f(b.y,2)+(yk[1]=='%'?'%':' Ah')+', '+(ch>=0?'up ':'down ')+f(Math.abs(ch),2)+u+' since '+(a.t.start?day(a.t.start):'your first logged drive')+'.'+fitTxt+note;
 }
 // Least-squares straight line y = a + b*x, with R squared.
 function linFit(x,y){var n=x.length;if(n<3)return null;var mx=0,my=0,i;for(i=0;i<n;i++){mx+=x[i];my+=y[i]}mx/=n;my/=n;
@@ -365,8 +365,8 @@ var COLS=[
  ['tires','Tires at start','psi',function(t){return t.plo?Math.round(t.plo)+'–'+Math.round(t.phi):''}],
  ['v12','12V lowest','V',function(t){return t.v12?f(t.v12,2):''}],
  ['ah','Capacity','Ah',function(t){return t.ah?f(t.ah,2):''}],
- ['hx','Hx','%',function(t){return t.hx?f(t.hx,1):''}],
- ['soh','SOH','%',function(t){return t.soh?f(t.soh,1):''}],
+ ['hx','Hx','%',function(t){return t.hx?f(t.hx,2):''}],
+ ['soh','SOH','%',function(t){return t.soh?f(t.soh,2):''}],
  ['qc','Quick charges','total',function(t){return t.qc>=0?t.qc:''}],
  ['l12','L1/L2 charges','total',function(t){return t.l12>=0?t.l12:''}],
  ['odo','Odometer',function(){return du()},function(t){return odo(t)!==null?odo(t).toLocaleString():''}],

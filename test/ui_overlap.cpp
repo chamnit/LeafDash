@@ -24,7 +24,7 @@ LeafData leaf; LinkState linkState=LINK_RUN; uint8_t failsInRow=0; uint32_t last
 SeenDevice seenDevices[MAX_SEEN]; uint8_t seenCount=0; uint32_t scanCount=0; bool pickerActive=false; void chooseDongle(const String&,const String&){}
 static float SEGS[40]; static int nS=0;
 int tripSegments(float* out, int max){ int n=std::min(nS,max); for(int i=0;i<n;i++) out[i]=SEGS[nS-n+i]; return n; }
-uint32_t tripSegmentCount(){ return nS; }
+uint32_t tripSegmentCount(){ return nS; } float tripSegmentMetres(){ return 402.336f; }
 void settingsSwapTires(uint8_t a, uint8_t b){ std::swap(settings.tireMap[a],settings.tireMap[b]); }
 void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
 static float GIDKWH=11.2f; bool netJoining(){return false;} void netRetry(){} void settingsApplyTimezone(){} void tripNew(){} void tripEnd(const char*){}
@@ -82,7 +82,9 @@ int main(){
   for(int i=0;i<6;i++){ seenDevices[i].name=nmz[i]; seenDevices[i].addr="aa"; seenDevices[i].rssi=-100; seenDevices[i].obd=true; }
   pickerActive=true; for(pickSel=0;pickSel<7;pickSel++) check("picker",MODE_PICKER); pickerActive=false;
   // ---- menus, every row selected, edit states
-  MenuLevel lv[4]={MENU_MAIN,MENU_PAGES,MENU_SLOTS,MENU_TIRES};
+  MenuLevel lv[5]={MENU_MAIN,MENU_PAGES,MENU_SLOTS,MENU_TIRES,MENU_TREND};
+  for(int y=0;y<3;y++) for(int x=0;x<3;x++){ setTrend(y,x); for(int i=0;i<3;i++){ menu=MENU_TREND; menuSel=i; check("menu trend",MODE_MENU);} menu=MENU_NONE; live(10); page=PAGE_TREND; char nm[48]; snprintf(nm,48,"trend y%d x%d",y,x); check(nm,MODE_DATA); }
+  settings.chart="";
   for(auto L:lv){ menu=L; int n=menuCount(); for(int i=0;i<n;i++){ menuSel=i; slotEdit=false; char nm[48]; snprintf(nm,48,"menu %d row %d",L,i); check(nm,MODE_MENU);
       if(L==MENU_SLOTS && i<SLOT_COUNT){ slotEdit=true; for(int m=0;m<M_COUNT;m++){ settings.slots[i]=m; char n2[64]; snprintf(n2,64,"menu slots edit row %d = %s",i,metricMenu(m)); check(n2,MODE_MENU);} memcpy(settings.slots,d6,6); slotEdit=false; } } }
   menu=MENU_NONE;

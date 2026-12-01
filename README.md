@@ -9,7 +9,7 @@ Works with **2011–2025 Leafs**: 24 kWh (ZE0/AZE0), 30 kWh (AZE0), and 40 / 62 
 
 <p>
   <img src="docs/images/screen_main.png" width="32%" alt="Main screen: pack kWh, SOC, SOH, Hx, temperature, tires">
-  <img src="docs/images/screen_efficiency.png" width="32%" alt="Efficiency card: one bar per mile of this trip">
+  <img src="docs/images/screen_efficiency.png" width="32%" alt="Efficiency card: one bar per quarter mile of this trip">
   <img src="docs/images/screen_recent.png" width="32%" alt="Recent trips: distance and efficiency">
 </p>
 
@@ -87,8 +87,8 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 | | | |
 |---|---|---|
 | ![Main](docs/images/screen_main.png) Main (you choose what's in each area) | ![Main, trip choices](docs/images/screen_main_trip.png) Main with trip distance, time, date, trip kWh, speed | ![Trip](docs/images/screen_trip.png) Current trip |
-| ![Efficiency](docs/images/screen_efficiency.png) Efficiency, one bar per mile | ![Battery](docs/images/screen_battery.png) Battery: capacity, Hx, pack, 12V | ![Cells](docs/images/screen_cells.png) All 96 cells |
-| ![Tires](docs/images/screen_tires.png) Tires | ![Recent trips](docs/images/screen_recent.png) Recent trips | ![Health trend](docs/images/screen_trend.png) Capacity trend |
+| ![Efficiency](docs/images/screen_efficiency.png) Efficiency, one bar per quarter mile | ![Battery](docs/images/screen_battery.png) Battery: capacity, SOH, Hx, pack, 12V | ![Cells](docs/images/screen_cells.png) All 96 cells |
+| ![Tires](docs/images/screen_tires.png) Tires | ![Recent trips](docs/images/screen_recent.png) Recent trips | ![Health trend](docs/images/screen_trend.png) Health trend (Ah, SOH or Hx) |
 | ![Link](docs/images/screen_link.png) Dongle, Wi-Fi, clock | | |
 | ![Trip saved](docs/images/screen_saved.png) After shifting into Park | ![Charging](docs/images/screen_charging.png) Charging | ![Settings](docs/images/screen_menu.png) Settings menu |
 
@@ -106,7 +106,7 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 - **Rotary up / down:** previous / next screen (in menus: move up / down)
 - **Rotary press (OK):** full refresh, clears ghosting (in menus: change the setting or open it)
 - **MENU:** settings menu. **Hold 5 s:** setup network (not while driving)
-- **EXIT:** on the setup network screen: cancel setup and restart normally (nothing is changed). Back out of a menu. On any screen while not driving: back to the LeafDash connection screen (shows the link status; OK there picks a dongle, UP/DOWN returns to the screens). While driving: full refresh
+- **EXIT (back):** on any card, back to the main LEAF screen. On the main screen: if LeafDash isn't connected to the car, the connection screen (shows the link status; OK there picks a dongle, UP/DOWN returns to the screens); if it is, it stays on the main screen and does a full refresh. In menus: back out. On the setup network screen: cancel setup and restart normally (nothing is changed)
 - On the power-on screen, **OK** opens the dongle picker, and **rotary up/down** opens the screens even with no dongle connected (30 s). Screens from the trip log (Last trip, Recent trips, Health trend, Link) show your saved data; live screens say "No live data" and why (e.g. "Dongle not found").
 
 **Settings menu (MENU):**
@@ -116,6 +116,7 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 - **Time zone:** OK steps through US Eastern, Central, Mountain, Arizona, Pacific, Alaska, Hawaii, UK / Ireland, Central Europe, Australia East, Japan and UTC. Used for times on the screen (stored times are always UTC)
 - **Date:** M/D/Y, D/M/Y or Y-M-D
 - **Charging screen:** on or off
+- **Health trend:** what the HEALTH TREND card plots (capacity in Ah, SOH or Hx) and what against (trips, date or odometer). The same choice as the battery-health chart on the web page: change it in either place
 - **Wi-Fi connection:** shows *home*, *hotspot* or *joining...*; otherwise *connect*. Press OK to look for home Wi-Fi and your phone hotspot right away (and keep looking for the hotspot for 5 minutes, even while driving, until the clock is set). Joining also sets the clock
 - **Setup network:** restart as LeafDash's own Wi-Fi network (**LeafDash-XXXX**), so your phone can join it and open the settings page (see Quick start). Use it when LeafDash isn't on your home Wi-Fi or hotspot. It asks first and saves your trip before restarting (Bluetooth is off in setup). Not while driving
 - **Dongle:** pick a different OBD dongle
@@ -131,14 +132,14 @@ Changes save immediately. The same settings are on the setup web page, where the
 
 | Page | Shows |
 |---|---|
-| LEAF | Six areas you choose (MENU → Main screen): Left upper (big number), Left lower, and Right 1–4. Default: SOC, kWh, then SOH / Hx / Temp / Tires. Choices: pack kWh, SOC, GIDs, range estimate, SOH, Hx, capacity (Ah), pack temperature, tires, cell spread, lowest cell, pack voltage, 12V battery, power, trip distance, trip efficiency, trip kWh used (net, after regen), trip regen kWh, speed, time, date, or blank |
-| TRIP | Current trip (or the last one): distance; energy (net kWh, and how much of it came back as regen); efficiency; SOC used; time. Efficiency is distance per net kWh, worked out the same way as Leaf Spy's trip figure. The number in parentheses is the same trip measured with the car's GIDs, a second opinion (see "Efficiency") |
-| BATTERY | Capacity (Ah), Hx, pack voltage, pack temperatures (lowest - highest), 12V battery |
+| LEAF | Six areas you choose (MENU → Main screen): Left upper (big number), Left lower, and Right 1–4. Default: SOC, kWh, then SOH / Hx / Temp / Tires. Choices: pack kWh, SOC, GIDs, range estimate, SOH, Hx, capacity (Ah), pack temperature, tires, cell spread, lowest cell, pack voltage, 12V battery, power, trip distance, trip efficiency, efficiency since the last charge, trip kWh used (out of the pack), trip regen kWh (back in), trip kWh net (used minus regen), speed, time, date, or blank |
+| TRIP | Current trip (or the last one): distance; kWh (net, and how much came back as regen); efficiency; SOC used; time. Efficiency is distance per net kWh, worked out the same way as Leaf Spy's trip figure. The number in parentheses is the same trip measured with the car's GIDs, a second opinion (see "Efficiency") |
+| BATTERY | Capacity (Ah), SOH and Hx (two decimals, as Leaf Spy shows them), pack voltage, pack temperatures (lowest - highest), 12V battery |
 | CELLS | All 96 cell voltages as bars (cell 1 on the left), scaled from the lowest cell (bottom) to the highest (top), with an arrow under the lowest. Below: lowest (and which cell), highest, average and spread, in mV |
 | TIRES | All four tire pressures on a car outline; flags a tire 3+ psi below the highest |
 | RECENT TRIPS | Last four trips: when ("Today 8:12", "Yest", weekday, or date), distance, mi/kWh; charges show kWh added |
-| HEALTH TREND | Capacity (Ah) over the last 60 trips, and the change |
-| EFFICIENCY | Driving: one bar per mile (or km) of this trip, each the exact distance over the energy used for it, with the trip average as a dotted line and a big number, plus the heater/A/C share. A hollow bar is a mile that took no energy (downhill). Parked: the same chart for recent trips, 1 bar per trip. The odometer is read every 3 s while driving, so each bar is accurate to a few % |
+| HEALTH TREND | Capacity (Ah), SOH or Hx over the last 60 drives, against trips, date or odometer (MENU → Health trend), and the change |
+| EFFICIENCY | Driving: one bar per quarter mile (or quarter km) of this trip, each the distance over the energy used for it, with the trip average as a dotted line and a big number, plus efficiency since the last charge ("charge 3.6") and the heater/A/C share. A hollow or dotted bar took no energy (downhill). Up to about 60 bars fit, roughly the last 15 mi. Parked: the same chart for recent trips, 1 bar per trip, with the last trip big, the average of recent trips, and since the last charge. The distance comes from wheel speed between odometer steps (2011–2017, after the first calibrating drive), so the bars are steady; without it, the distance inside each mile is estimated and the bars wobble more |
 | LINK | Dongle, Wi-Fi address, clock status, log usage, last reply |
 | CHARGING | Not in the rotation: shows by itself while the car is on, in Park, and charging (charge power, SOC, kWh added, time to 80%) |
 
@@ -178,11 +179,27 @@ The pictures come from a test copy of the page with made-up trips (`make -C test
 
 Trip efficiency is distance ÷ net energy: what left the pack minus what regen put back. LeafDash adds this up from the battery's own voltage and current, about once a second, which is how Leaf Spy's "Wh counter" works too. So the two should agree closely.
 
-**The number in parentheses** (TRIP screen) is the same trip measured with GIDs, the car's own count of energy left (about 80 Wh each). It's coarse (it appears once 10 GIDs, about 0.8 kWh, are used), but it's a separate measurement, so a big gap between the two means something is off. Leaf Spy's figure in parentheses is similar, but since the last charge, at 82 Wh per GID.
+Distance is the odometer, with the part-miles at each end filled in (see "Distance"). Energy counts from when the car is switched on, so heating the cabin before you drive off counts too (as in Leaf Spy).
 
-**Regen** shows on the TRIP screen as part of the energy line ("3.2 kWh, 0.6 regen"). Without regen that trip would have used 3.8 kWh.
+**The number in parentheses** (TRIP screen) is the same trip measured with GIDs, the car's own count of energy left (77.5 Wh each). It's coarse (it appears once 10 GIDs, about 0.8 kWh, are used), but it's a separate measurement, so a big gap between the two means something is off. Leaf Spy's figure in parentheses is similar, but since the last charge, at 82 Wh per GID.
+
+**Since the last charge** ("charge 3.6" on the EFFICIENCY screen, or "Charge eff" on the main screen) is all the driving since the battery was last charged, including the trip running now: total distance ÷ total net energy. Like Leaf Spy's "C" figure, it's the one to use for range on this charge. LeafDash spots a charge from the trip log: a trip that charged with the car on, or the battery up by more than 1% SOC or 6 GIDs between one drive's end and the next one's start.
+
+**Regen** shows on the TRIP screen as part of the kWh line ("3.2 net, 0.6 regen"): 3.8 kWh left the pack and 0.6 came back.
 
 Efficiency is usually worse on cold mornings: a cold pack, a heater warming the cabin, and denser air. The heater/A/C share shows on the EFFICIENCY screen.
+
+## Energy: used, regen, net and pack kWh
+
+Four numbers, and how they fit together:
+- **Trip kWh used:** energy out of the pack this trip (driving, heater, everything).
+- **Trip regen:** energy put back by regen braking.
+- **Trip kWh net:** used − regen. This is what efficiency divides by.
+- **Pack kWh:** energy left, from the car's GIDs × 77.5 Wh (Leaf Spy's default).
+
+So **pack kWh at the start − trip kWh net ≈ pack kWh now**. Don't subtract regen again: net already has it taken off.
+
+The two sides are measured differently, so expect them to differ a little. Trip energy is LeafDash adding up voltage × current every second. Pack kWh is the car's own GIDs, which move in 77.5 Wh steps and are updated every 10 s. A gap of a few percent is normal. A steady, large gap (both ways, trip after trip) would mean the current scale or the Wh per GID is off: compare both with Leaf Spy's Wh counter and kWh for the same trip.
 
 ## Range estimate
 
@@ -190,7 +207,7 @@ Efficiency is usually worse on cold mornings: a cold pack, a heater warming the 
 
 ## Pack energy (kWh)
 
-Like Leaf Spy, kWh comes from the car's **GIDs** (energy units): kWh = GIDs × 80 Wh. LeafDash reads GIDs every 10 s from car CAN message 0x5B3, which the car's control module sends to the dashboard (decoded per the Leaf DBC: 10 bits, byte 4 bits 0-1 and byte 5).
+Like Leaf Spy, kWh comes from the car's **GIDs** (energy units): kWh = GIDs × 77.5 Wh (Leaf Spy's default, so the two show the same kWh; OVMS uses 80). LeafDash reads GIDs every 10 s from car CAN message 0x5B3, which the car's control module sends to the dashboard (decoded per the Leaf DBC: 10 bits, byte 4 bits 0-1 and byte 5).
 If GIDs can't be read, kWh is **estimated** as SOC × capacity (Ah) × 360 V. Both constants are in `config.h` (`WH_PER_GID`, `PACK_NOMINAL_V`).
 The serial log shows `[gids] 243 (19.4 kWh)` when GIDs are coming in. Compare with Leaf Spy's GIDs once to confirm.
 
@@ -241,7 +258,7 @@ Older logs are converted automatically on first boot; fields they never had are 
 | fw | Firmware version that recorded the trip, so later fixes to a decode can be applied to old trips |
 
 Charges since the previous trip, and energy charged between trips (GIDs at this start minus GIDs at the
-last end, x 80 Wh), can be worked out from consecutive rows.
+last end, x 77.5 Wh), can be worked out from consecutive rows.
 
 **Units never get mixed up.** The car's odometer counts in its market units (miles for a US car), and the
 dash display setting doesn't change that (CAN 0x355, per OVMS). LeafDash stores it in metres anyway, so

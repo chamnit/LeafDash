@@ -20,9 +20,9 @@ uint32_t storageUsedKB(){return 96;} uint32_t storageTotalKB(){return 5504;}
 bool clockValid(){return CLK;} const char* clockSource(){return "phone hotspot";} uint32_t clockNow(){return 1764340000;} void settingsRequestSetup(){} void settingsSave(){}
 LeafData leaf; LinkState linkState=LINK_RUN; uint8_t failsInRow=0; uint32_t lastReplyAt=0; String dongleName="OBDII", dongleAddr="aa", lastError;
 SeenDevice seenDevices[MAX_SEEN]; uint8_t seenCount=0; uint32_t scanCount=0; bool pickerActive=false; void chooseDongle(const String&,const String&){}
-static float SEGS[40]; static int nS=0;
+static float SEGS[80]; static int nS=0;
 int tripSegments(float* out, int max){ int n=std::min(nS,max); for(int i=0;i<n;i++) out[i]=SEGS[nS-n+i]; return n; }
-uint32_t tripSegmentCount(){ return nS; }
+uint32_t tripSegmentCount(){ return nS; } float tripSegmentMetres(){ return 402.336f; }
 void settingsSwapTires(uint8_t a, uint8_t b){ std::swap(settings.tireMap[a],settings.tireMap[b]); }
 void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
 static float GIDKWH=3.4f; bool netJoining(){return false;} void netRetry(){} void settingsApplyTimezone(){} void tripNew(){} void tripEnd(const char*){}
@@ -56,7 +56,7 @@ int main(){
     r.odoStartM=33000000+i*60000; r.odoEndM=r.odoStartM+(uint32_t)(dist[11-i]*1609.344f); float kwh=dist[11-i]/3.8f+0.2f;
     r.whUsed=(uint32_t)(kwh*1150); r.whIn=(uint32_t)(kwh*150); r.ah100=7360+(11-i)*3; r.hx100=9510; r.sohLbc100=9340;
     r.flags=TRIP_COMPLETE; if(dist[11-i]==0){ r.flags=TRIP_CHARGE; r.odoEndM=r.odoStartM; r.whUsed=50; r.whIn=21000; } }
-  for(int i=0;i<12;i++) SEGS[nS++]=(i==7)?SEG_REGEN:(3.4f+0.5f*sin(i*0.9f))*1609.3f;
+  for(int i=0;i<50;i++) SEGS[nS++]=(i==31)?SEG_REGEN:(3.6f+0.6f*sin(i*0.45f)+0.3f*sin(i*1.7f))*1609.3f;
   tripLive.active=true; tripLive.moving=true; tripLive.distanceKnown=true; tripLive.distanceM=12.4*1609.344f; tripLive.whUsed=3900; tripLive.whIn=650;
   tripLive.climateWh=420; tripLive.startMs=0; tripLive.socStart=84.1; tripLive.speedKmh=56; tripLive.speedAt=millis();
   for(long i=0;i<144000;i++) millis();   // the screen clock: about 24 minutes into the drive

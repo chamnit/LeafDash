@@ -9,6 +9,8 @@ enum MetricId : uint8_t {
   // Added later. New ids always go at the end, because the numbers are saved
   // in settings; metricNext() gives the order they're offered in.
   M_TRIPKWH, M_TRIPREGEN, M_TIME, M_DATE, M_SPEED,
+  M_TRIPOUT,     // energy out of the pack this trip (before regen); M_TRIPKWH is the net
+  M_CHGEFF,      // efficiency since the last charge
   M_COUNT
 };
 
@@ -27,3 +29,10 @@ uint8_t metricNext(uint8_t id, int dir); // next / previous choice in that order
 // Current value. value = "72.4", unit = "%", suffix = "% SOC" (for the big /
 // small areas, where there's no row label). Returns false if no data ("--").
 bool metricValue(uint8_t id, String& value, String& unit, String& suffix);
+
+// Efficiency since the last charge (metres per net kWh) and the distance it
+// covers: every drive since the battery was last charged, including the one
+// running now. A charge is a trip that charged (car on), or the battery
+// gaining over 1% SOC or 6 GIDs between one trip's end and the next one's
+// start (Leaf Spy uses the same 6 GIDs). False until 1 km is driven.
+bool chargeEfficiency(float& metresPerKwh, float& metres);

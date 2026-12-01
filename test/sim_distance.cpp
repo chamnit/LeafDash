@@ -15,6 +15,7 @@ MemFS g_fs;
 #include "clock.h"
 #include "units.h"
 #include "evlog.h"
+#include "metrics.h"
 #include <functional>
 void evlog(const char*,...){}
 void settingsSave(){}
@@ -73,6 +74,11 @@ int main(){
   double o=20000.62;
   puts("city 8 mi with lights:"); o=drive(o,{{120,30},{60,0},{300,35},{45,0},{240,40},{90,0},{200,25},{30,0}},true);
   puts("highway 15 mi:"); o=drive(o+0.3,{{60,30},{780,65},{60,30},{40,0}},true);
+  { // efficiency bars: one per 0.25 mi; at 65 mph this model uses 15.06 kW = 4.32 mi/kWh
+    float v[SEG_MAX]; int n=tripSegments(v,SEG_MAX); int near=0;
+    for(int i=0;i<n;i++){ double e=v[i]/1609.344; if(fabs(e-4.32)<0.25*4.32) near++; }
+    printf("  efficiency bars: %d of 0.25 mi (%.0f expected), %d within 25%% of the true 4.3 mi/kWh %s\n", n, 15.0/0.25, near, (n>=55&&n<=62&&near>=n*0.8)?"ok":"WRONG");
+  }
   puts("another city trip, 5 mi:"); o=drive(o+0.5,{{90,28},{40,0},{400,38},{60,0},{100,25}},true);
   puts("short 0.7 mi:"); o=drive(o+0.45,{{40,30},{30,0},{40,30}},true);
   puts("1.6 mi errand:"); o=drive(o+0.1,{{100,30},{60,0},{100,28}},true);
@@ -112,5 +118,14 @@ int main(){
   printf("  last save covers %u s of the 400 s trip (stop began at 300 s) %s\n",(unsigned)r.durationS, r.durationS>=300?"ok":"WRONG");
   if(r.durationS<300) bad++;
   tripEnd();
+  puts("efficiency since charge:");
+  { // three finished drives: 10 mi at 4 mi/kWh, a charge (SOC up 30%), then 8 mi at 3.5 and 4 mi at 2.5
+    auto add=[&](double mi,double kwh,int soc0,int soc1,uint16_t g0,uint16_t g1){ TripRec r; memset(&r,0,sizeof r); r.odoStartM=50000000; r.odoEndM=r.odoStartM+(uint32_t)(mi*1609.344);
+      r.whUsed=(uint32_t)(kwh*1100); r.whIn=(uint32_t)(kwh*100); r.socStart=soc0*100; r.socEnd=soc1*100; r.gidStart=g0; r.gidEnd=g1; r.flags=TRIP_COMPLETE; r.durationS=600; uint32_t i=storageNewTrip(r); storageWriteTrip(i,r); };
+    add(10,10/4.0,60,52,200,170); add(8,8/3.5,82,75,290,262); add(4,4/2.5,75,70,262,244);
+    float e,m; bool ok=chargeEfficiency(e,m); double want=12/(8/3.5+4/2.5);
+    printf("  %.2f mi/kWh over %.1f mi (expected %.2f over 12.0) %s\n", ok?e/1609.344:0, ok?m/1609.344:0, want, ok&&fabs(e/1609.344-want)<0.02&&fabs(m/1609.344-12)<0.05?"ok":"WRONG");
+    if(!(ok&&fabs(e/1609.344-want)<0.02)) bad++;
+  }
   if(bad){ printf("%d energy check(s) failed\n",bad); return 1; }
 }

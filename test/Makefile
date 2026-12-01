@@ -36,8 +36,8 @@ syntax:
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(BUILD)/sim_distance: sim_distance.cpp $(SRC)/trip.cpp $(SRC)/storage.cpp $(SRC)/clock.cpp $(SRC)/*.h | $(BUILD)
-	$(CXX) $(FLAGS) -O1 -w -o $@ sim_distance.cpp $(SRC)/trip.cpp $(SRC)/storage.cpp $(SRC)/clock.cpp
+$(BUILD)/sim_distance: sim_distance.cpp $(SRC)/trip.cpp $(SRC)/storage.cpp $(SRC)/clock.cpp $(SRC)/metrics.cpp $(SRC)/*.h | $(BUILD)
+	$(CXX) $(FLAGS) -O1 -w -o $@ sim_distance.cpp $(SRC)/trip.cpp $(SRC)/storage.cpp $(SRC)/clock.cpp $(SRC)/metrics.cpp
 
 sim: $(BUILD)/sim_distance
 	LEAFDASH_QUIET=1 ./$(BUILD)/sim_distance

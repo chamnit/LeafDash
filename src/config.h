@@ -24,10 +24,11 @@
 // Default for the big number on the main page: 1 = pack kWh, 0 = SOC %.
 #define BIG_KWH 0
 
-// Wh per GID, to turn the car's GIDs into kWh (OVMS's Gen 1 value; Leaf Spy
-// also lets you set this). Without GIDs, kWh is estimated from
-// SOC x capacity (Ah) x PACK_NOMINAL_V.
-#define WH_PER_GID 80.0f
+// Wh per GID, to turn the car's GIDs into kWh. 77.5 is Leaf Spy's default
+// (LeafSpy Help, Settings/Battery), so pack kWh matches what Leaf Spy shows;
+// OVMS uses 80. Without GIDs, kWh is estimated from SOC x capacity (Ah) x
+// PACK_NOMINAL_V. Only used for display: trips store raw GIDs.
+#define WH_PER_GID 77.5f
 #define PACK_NOMINAL_V 360.0f
 
 // Battery current sign: the LBC reports discharge as negative, so flip it to
