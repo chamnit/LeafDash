@@ -15,7 +15,7 @@ Settings settings; TripLive tripLive; ChargeLive chargeLive; NetStatus netStatus
 static bool CLK=true; static String NETTXT="joining...";
 bool netSetupMode(){return false;} String netShortText(){return NETTXT;}
 static TripRec T[12]; static uint32_t nT=12;
-uint32_t storageTripCount(){return nT;} bool storageReadTrip(uint32_t i, TripRec& r){ if(i>=nT) return false; r=T[i]; return true;}
+uint32_t storageTripCount(){return nT;} bool storageReadTrip(uint32_t i, TripRec& r){ if(i>=nT) return false; r=T[i]; return true;} uint32_t storageReadRange(uint32_t f, TripRec* o, uint32_t n){ uint32_t g=0; while(g<n && f+g<nT){ o[g]=T[f+g]; g++; } return g; }
 uint32_t storageUsedKB(){return 96;} uint32_t storageTotalKB(){return 5504;}
 bool clockValid(){return CLK;} const char* clockSource(){return "phone hotspot";} uint32_t clockNow(){return 1764340000;} void settingsRequestSetup(){} void settingsSave(){}
 LeafData leaf; LinkState linkState=LINK_RUN; uint8_t failsInRow=0; uint32_t lastReplyAt=0; String dongleName="OBDII", dongleAddr="aa", lastError;
@@ -56,7 +56,7 @@ int main(){
     r.odoStartM=33000000+i*60000; r.odoEndM=r.odoStartM+(uint32_t)(dist[11-i]*1609.344f); float kwh=dist[11-i]/3.8f+0.2f;
     r.whUsed=(uint32_t)(kwh*1150); r.whIn=(uint32_t)(kwh*150); r.ah100=7360+(11-i)*3; r.hx100=9510; r.sohLbc100=9340;
     r.flags=TRIP_COMPLETE; if(dist[11-i]==0){ r.flags=TRIP_CHARGE; r.odoEndM=r.odoStartM; r.whUsed=50; r.whIn=21000; } }
-  for(int i=0;i<50;i++) SEGS[nS++]=(i==31)?SEG_REGEN:(3.6f+0.6f*sin(i*0.45f)+0.3f*sin(i*1.7f))*1609.3f;
+  for(int i=0;i<50;i++) SEGS[nS++]=(i==31)?SEG_REGEN:(i==40)?300*1609.3f:(3.6f+0.6f*sin(i*0.45f)+0.3f*sin(i*1.7f))*1609.3f;   // bar 40: a coasting stretch, off the scale
   tripLive.active=true; tripLive.moving=true; tripLive.distanceKnown=true; tripLive.distanceM=12.4*1609.344f; tripLive.whUsed=3900; tripLive.whIn=650;
   tripLive.climateWh=420; tripLive.startMs=0; tripLive.socStart=84.1; tripLive.speedKmh=56; tripLive.speedAt=millis();
   for(long i=0;i<144000;i++) millis();   // the screen clock: about 24 minutes into the drive

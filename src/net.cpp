@@ -288,7 +288,8 @@ static void handleTime() {
 }
 
 static void handleScan() {
-  if (staScanning) { server.send(200, "application/json", "[]"); return; }   // our own scan is running
+  // Our own scan or a join is running: a blocking scan now would disturb it.
+  if (staScanning || staTrying) { server.send(200, "application/json", "[]"); return; }
   if (!(WiFi.getMode() & WIFI_STA)) WiFi.mode(netStatus.apOn ? WIFI_AP_STA : WIFI_STA);
   int n = WiFi.scanNetworks();
   String j = "[";
@@ -313,7 +314,21 @@ static void handleBle() {
   server.send(200, "application/json", j);
 }
 
+// Changes may only come from LeafDash's own pages. A browser adds "Origin" to
+// every form post; if it names another site (a web page trying to change
+// LeafDash's settings in the background), refuse. No Origin = not a browser
+// page (e.g. curl): allowed, as before.
+static bool fromOwnPage() {
+  const String o = server.header("Origin");
+  if (!o.length()) return true;
+  const String host = server.hostHeader();
+  if (o == "http://" + host) return true;
+  server.send(403, "text/plain", "changes are only accepted from LeafDash's own pages");
+  return false;
+}
+
 static void handleSave() {
+  if (!fromOwnPage()) return;
   String ssid = server.arg("ssid"); ssid.trim();
   String pass = server.arg("pass");
   if (!(ssid == settings.ssid && pass.length() == 0)) settings.pass = pass;   // blank = keep old password
@@ -398,6 +413,7 @@ static void addRoutes() {
   // Web page layout choices, saved on LeafDash so every phone and computer sees the same.
   // Only short lists of letters, digits and commas are accepted.
   auto saveLayout = [](String& dest) {
+    if (!fromOwnPage()) return;
     String v = server.arg("v");
     bool ok = v.length() <= 400;
     for (size_t i = 0; ok && i < v.length(); i++) ok = isalnum((unsigned char)v[i]) || v[i] == ',';
@@ -422,7 +438,11 @@ static void addRoutes() {
 // =====================================================================
 static void startServer() {
   addRoutes();
-  if (!serverOn) { server.begin(); serverOn = true; }
+  if (!serverOn) {
+    static const char* keep[] = { "Origin" };      // headers the handlers read (Host is always kept)
+    server.collectHeaders(keep, 1);
+    server.begin(); serverOn = true;
+  }
 }
 
 static void stopServer() {
@@ -451,6 +471,7 @@ static StaTarget lastJoined = STA_NONE;        // the network we were last on: t
 static const uint32_t HOTSPOT_WINDOW_MS = 600000;   // first 10 min after power-on...
 static const uint32_t HOTSPOT_CAR_MS = 300000;      // ...and 5 min after the car starts answering
 static const uint32_t HOTSPOT_RETRY_MS = 12000;
+static const uint32_t HOTSPOT_RETRY_MOVING_MS = 30000;   // while driving: give Bluetooth more of the radio
 static const uint32_t HOTSPOT_TIMEOUT_MS = 15000;   // phones can be slow to hand out an address
 
 static bool haveHome() { return settings.ssid.length() > 0; }
@@ -716,7 +737,12 @@ void netBegin(bool forceSetup) {
 }
 
 void netService(bool carActive) {
-  if (restartAtMs && (int32_t)(millis() - restartAtMs) > 0) ESP.restart();
+  if (restartAtMs && (int32_t)(millis() - restartAtMs) > 0) {
+    // Settings saved on the web page: restart to use them. Close the trip
+    // first, or everything since its last save would be lost.
+    if (tripLive.active) tripEnd("settings saved");
+    ESP.restart();
+  }
 
   if (setupMode) {
     dns.processNextRequest();
@@ -735,7 +761,7 @@ void netService(bool carActive) {
   if (carActive) {
     if (hotspotWindow) {
       if (netStatus.apOn || ((staTrying || netStatus.staOn) && staTarget != STA_HOTSPOT)) allOff();
-      if (!netStatus.staOn && !staTrying && now - lastStaAttempt > HOTSPOT_RETRY_MS) startSta(STA_HOTSPOT);
+      if (!netStatus.staOn && !staTrying && now - lastStaAttempt > HOTSPOT_RETRY_MOVING_MS) startSta(STA_HOTSPOT);
       serviceSta(now);
       if (serverOn) server.handleClient();
       return;

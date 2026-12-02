@@ -59,8 +59,12 @@ static const int8_t   TEMP_NONE = INT8_MIN;
 static const uint8_t  COVER_NONE = 0xFF;
 
 bool storageBegin();
+bool storageFormatted();                                // the file system had to be formatted at this power-on
 uint32_t storageTripCount();
 bool storageReadTrip(uint32_t index, TripRec& r);      // index 0 = first trip
+// Up to n trips from index first, oldest first, in one file read. Returns how
+// many were read (records with a bad magic are included: check r.magic).
+uint32_t storageReadRange(uint32_t first, TripRec* out, uint32_t n);
 uint32_t storageNewTrip(TripRec& r);                    // assigns id, returns index
 bool storageWriteTrip(uint32_t index, const TripRec& r);
 void storageDropLastTrip(uint32_t id);                   // remove the newest trip

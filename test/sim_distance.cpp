@@ -127,5 +127,13 @@ int main(){
     printf("  %.2f mi/kWh over %.1f mi (expected %.2f over 12.0) %s\n", ok?e/1609.344:0, ok?m/1609.344:0, want, ok&&fabs(e/1609.344-want)<0.02&&fabs(m/1609.344-12)<0.05?"ok":"WRONG");
     if(!(ok&&fabs(e/1609.344-want)<0.02)) bad++;
   }
+  puts("dropping a blip trip:");
+  { const uint32_t before=storageTripCount(); const size_t bytes=g_fs.files["/trips.bin"].size();
+    TripRec r; memset(&r,0,sizeof r); r.odoStartM=r.odoEndM=ODO_NONE; r.flags=0; uint32_t i=storageNewTrip(r);
+    const bool added = storageTripCount()==before+1;
+    storageDropLastTrip(i+1);
+    const bool okDrop = added && storageTripCount()==before && g_fs.files["/trips.bin"].size()==bytes && !g_fs.files.count("/trips.tmp");
+    printf("  count %u -> %u -> %u, file back to %zu bytes %s\n",(unsigned)before,(unsigned)(before+1),(unsigned)storageTripCount(),g_fs.files["/trips.bin"].size(),okDrop?"ok":"WRONG");
+    if(!okDrop) bad++; }
   if(bad){ printf("%d energy check(s) failed\n",bad); return 1; }
 }

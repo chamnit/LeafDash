@@ -2,9 +2,23 @@
 #include <LittleFS.h>
 #include "settings.h"
 #include <utility>
+#include <unistd.h>
 
 static const char* TRIPS = "/trips.bin";
+static const char* TRIPS_TMP = "/trips.tmp";
 static bool ok = false;
+static bool formatted = false;
+// Number of trips, kept in memory: the screen asks for it on every redraw,
+// and opening the file each time is slow.
+static uint32_t count = 0;
+
+static uint32_t countFromFile() {
+  File f = LittleFS.open(TRIPS, "r");
+  if (!f) return 0;
+  const uint32_t n = f.size() / sizeof(TripRec);
+  f.close();
+  return n;
+}
 
 // ---------------------------------------------------------------------
 // Older layouts. The whole file is converted once, at boot, field by field
@@ -154,20 +168,36 @@ static void fixCurrentSign() {
 }
 
 bool storageBegin() {
-  ok = LittleFS.begin(true);                  // format on first use
-  if (ok) { migrate(); fixCurrentSign(); }
+  // Mount; only if that fails, format (first use, or a damaged file system).
+  // storageFormatted() lets the event log say so: it erases every trip.
+  ok = LittleFS.begin(false);
+  if (!ok) { ok = LittleFS.begin(true); formatted = ok; }
+  if (ok) {
+    // Power cut while dropping the last trip, after the old file was removed
+    // but before the copy was renamed: the copy is the log.
+    if (!LittleFS.exists(TRIPS) && LittleFS.exists(TRIPS_TMP)) LittleFS.rename(TRIPS_TMP, TRIPS);
+    migrate(); fixCurrentSign();
+    count = countFromFile();
+  }
   Serial.printf("[store] %s, %u trips, %u/%u KB used\n", ok ? "ready" : "FAILED",
                 (unsigned)storageTripCount(), (unsigned)storageUsedKB(), (unsigned)storageTotalKB());
   return ok;
 }
 
-uint32_t storageTripCount() {
-  if (!ok) return 0;
+bool storageFormatted() { return formatted; }
+
+uint32_t storageTripCount() { return ok ? count : 0; }
+
+uint32_t storageReadRange(uint32_t first, TripRec* out, uint32_t n) {
+  if (!ok || first >= count) return 0;
+  n = std::min(n, count - first);
   File f = LittleFS.open(TRIPS, "r");
   if (!f) return 0;
-  uint32_t n = f.size() / sizeof(TripRec);
+  uint32_t got = 0;
+  if (f.seek(first * sizeof(TripRec)))
+    while (got < n && f.read((uint8_t*)&out[got], sizeof(TripRec)) == sizeof(TripRec)) got++;
   f.close();
-  return n;
+  return got;
 }
 
 bool storageReadTrip(uint32_t index, TripRec& r) {
@@ -185,7 +215,7 @@ uint32_t storageNewTrip(TripRec& r) {
   r.id = index + 1;
   if (!ok) return index;
   File f = LittleFS.open(TRIPS, "a");
-  if (f) { f.write((const uint8_t*)&r, sizeof r); f.close(); }
+  if (f) { if (f.write((const uint8_t*)&r, sizeof r) == sizeof r) count++; f.close(); }
   return index;
 }
 
@@ -202,21 +232,26 @@ void storageDropLastTrip(uint32_t id) {
   uint32_t n = storageTripCount();
   TripRec r;
   if (!n || !storageReadTrip(n - 1, r) || r.id != id) return;
-  // LittleFS has no truncate in the Arduino API: copy all but the last record.
+  const size_t keep = (n - 1) * sizeof(TripRec);
+  // Shorten the file in place (one step, safe against a power cut).
+  if (truncate("/littlefs/trips.bin", keep) == 0) { count = countFromFile(); return; }
+  // Fallback: copy all but the last record, and only replace the log once the
+  // copy is complete (a full flash would otherwise leave a short copy).
   File in = LittleFS.open(TRIPS, "r");
-  File out = LittleFS.open("/trips.tmp", "w");
-  if (!in || !out) return;
+  File out = LittleFS.open(TRIPS_TMP, "w");
+  if (!in || !out) { if (in) in.close(); if (out) out.close(); LittleFS.remove(TRIPS_TMP); return; }
   uint8_t b[512];
-  size_t left = (n - 1) * sizeof(TripRec);
+  size_t left = keep, copied = 0;
   while (left) {
-    size_t k = in.read(b, std::min(left, sizeof b));
-    if (!k) break;
-    out.write(b, k);
-    left -= k;
+    const size_t k = in.read(b, std::min(left, sizeof b));
+    if (!k || out.write(b, k) != k) break;
+    left -= k; copied += k;
   }
   in.close(); out.close();
+  if (copied != keep) { LittleFS.remove(TRIPS_TMP); Serial.println("[store] couldn't drop the last trip (copy failed), kept it"); return; }
   LittleFS.remove(TRIPS);
-  LittleFS.rename("/trips.tmp", TRIPS);
+  LittleFS.rename(TRIPS_TMP, TRIPS);
+  count = countFromFile();
 }
 
 uint32_t storageUsedKB()  { return ok ? LittleFS.usedBytes() / 1024 : 0; }

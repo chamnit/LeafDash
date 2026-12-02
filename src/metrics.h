@@ -33,6 +33,6 @@ bool metricValue(uint8_t id, String& value, String& unit, String& suffix);
 // Efficiency since the last charge (metres per net kWh) and the distance it
 // covers: every drive since the battery was last charged, including the one
 // running now. A charge is a trip that charged (car on), or the battery
-// gaining over 1% SOC or 6 GIDs between one trip's end and the next one's
-// start (Leaf Spy uses the same 6 GIDs). False until 1 km is driven.
+// gaining over 6 GIDs (Leaf Spy's rule) between one trip's end and the next
+// one's start; over 3% SOC when GIDs weren't read. False until 1 km is driven.
 bool chargeEfficiency(float& metresPerKwh, float& metres);

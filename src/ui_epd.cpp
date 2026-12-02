@@ -771,8 +771,14 @@ static void effChart(const float* v, int n, float avg, const char* barLabel, con
   // 15 mi of quarter-mile bars. Fewer bars get wider, up to 16 px.
   const int maxBars = (x1 - (x0 + 14)) / 2;
   if (n > maxBars) { v += n - maxBars; n = maxBars; }
-  float top = 5;                                             // scale: at least 5 per kWh
+  // Scale: up to the tallest bar, but no higher than twice the average (or
+  // 10 per kWh without one). A coasting quarter mile that used a few Wh comes
+  // out at hundreds per kWh and would flatten every other bar; bars above the
+  // scale are drawn full height with a notch at the top.
+  float top = 5;                                             // at least 5 per kWh
   for (int i = 0; i < n; i++) if (v[i] < SEG_REGEN / 2) top = std::max(top, v[i]);
+  const float cap = avg > 0 ? std::max(5.0f, 2 * avg) : 10.0f;
+  top = std::min(top, cap);
   if (avg > 0) top = std::max(top, avg);
   top = ceilf(top);
   cv.drawFastHLine(x0, yBase, x1 - x0, 1);
@@ -792,8 +798,9 @@ static void effChart(const float* v, int n, float avg, const char* barLabel, con
       else for (int y = yTop; y < yBase; y += 3) cv.drawFastVLine(x, y, 1, 1);   // too thin to be hollow: dotted
       continue;
     }
-    const int h = (int)lroundf(v[i] / top * (yBase - yTop));
+    const int h = (int)lroundf(std::min(v[i], top) / top * (yBase - yTop));
     if (h > 0) cv.fillRect(x, yBase - h, bw, h, 1);
+    if (v[i] > top) cv.drawFastHLine(x, yTop + 2, bw, 0);   // off the scale: notch near the top
   }
   if (avg > 0 && n > 0) {                                    // average: dotted line, inverted over bars
     const int y = yBase - (int)lroundf(avg / top * (yBase - yTop));

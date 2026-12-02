@@ -271,6 +271,20 @@ static bool elmCommand(const char* cmd, String& reply, uint32_t timeoutMs) {
     portENTER_CRITICAL(&rxMux);
     len = rxLen; memcpy(rxSnap, rxBuf, len); rxSnap[len] = 0;
     portEXIT_CRITICAL(&rxMux);
+    // The dongle may still be busy with this command: its late reply (and
+    // prompt) would land in the next command's buffer and be read as that
+    // reply. Any character makes the ELM stop and print a prompt: wait for
+    // it (up to 500 ms), so the next command starts clean.
+    if (elmWrite("\r")) {
+      const uint32_t t1 = millis();
+      while (millis() - t1 < 500) {
+        bool prompt;
+        portENTER_CRITICAL(&rxMux); prompt = memchr(rxBuf, '>', rxLen) != nullptr; portEXIT_CRITICAL(&rxMux);
+        if (prompt || !client->isConnected()) break;
+        background();
+        delay(5);
+      }
+    }
   }
   reply = rxSnap;
   reply.replace(">", "");
@@ -495,13 +509,19 @@ static void gearFrom(uint8_t code) {
   }
 }
 
+static uint8_t gearCatchFails = 0;      // broadcast misses in a row (reset per connection)
+
 static void readGear() {
-  static uint8_t catchFails = 0;
   static bool usedVcm = false;
+  static uint8_t sinceTry = 0;
   uint8_t f[8];
-  if (catchFails < 3) {
-    if (elmCatchFrame(0x421, f, 400) >= 1) { catchFails = 0; diag.gear = "broadcast 421: " + hexStr(f, 1); gearFrom((f[0] >> 3) & 7); return; }
-    catchFails++;
+  // After 3 misses the VCM is asked instead (slower: about 7 exchanges with
+  // the dongle). The broadcast is tried again every 15th read (~30 s), so one
+  // bad patch doesn't slow the polling for the rest of the drive.
+  if (gearCatchFails < 3 || ++sinceTry >= 15) {
+    sinceTry = 0;
+    if (elmCatchFrame(0x421, f, 400) >= 1) { gearCatchFails = 0; diag.gear = "broadcast 421: " + hexStr(f, 1); gearFrom((f[0] >> 3) & 7); return; }
+    if (gearCatchFails < 255) gearCatchFails++;
   }
   uint8_t v = 0;
   const bool ok = moduleSelect(0x797, 0x79A) && modRead(0x79A, 0x1156, &v, 1) && v >= 1 && v <= 7;
@@ -526,6 +546,7 @@ static void readGear() {
 // 0 means that sensor hasn't reported (they wake up after ~500 ft of driving).
 static uint32_t lastTpmsMs = 0;
 static uint8_t tpmsFails = 0;
+static uint8_t clusterTpmsFails = 0;    // cluster gave no pressures (2017 rejects service 22): skip it after 2 (per connection)
 
 static bool tpmsDue() {
   return millis() - lastTpmsMs >= (tpmsFails >= 3 ? 120000UL : 30000UL);
@@ -543,7 +564,7 @@ static void readTpms() {
     for (int i = 0; i < 4; i++) if (f[2 + i]) { raw[i] = f[2 + i] / 4.0f; any = true; }
     if (any) src = "broadcast";
   } else diag.tpms = "broadcast 385: not seen";
-  if (!any && moduleSelect(0x743, 0x763)) {
+  if (!any && clusterTpmsFails < 2 && moduleSelect(0x743, 0x763)) {
     static const uint16_t pid[4] = { 0x0E26, 0x0E25, 0x0E27, 0x0E28 };   // FL, FR, RR, RL
     String hex;
     for (int i = 0; i < 4; i++) {
@@ -552,7 +573,7 @@ static void readTpms() {
       else hex += "-- ";
     }
     diag.tpms += " | cluster: " + hex;
-    if (any) src = "cluster";
+    if (any) { src = "cluster"; clusterTpmsFails = 0; } else clusterTpmsFails++;
   }
   if (!any && moduleSelect(0x745, 0x765)) {
     uint8_t b[64]; size_t len = 0;
@@ -679,6 +700,8 @@ static void readSpeed() {
 //     bit 5 (OVMS); the dash display setting doesn't change it.
 //  3. Cluster service 22 PID 0E01 (py-nissan-leaf-obd-ble), same units as 2.
 static uint8_t odoUnits = 0;    // car's odometer units, read once per connection
+static uint8_t unitsFails = 0;  // 0x355 missed this many times: after 3, use the saved units (saves 1.5 s per read)
+static uint8_t odoCatchFails = 0;   // 0x5C5 missed this many times in a row
 static int8_t clusterKm = 0;    // source 1: 0 = not checked yet, 1 = in use, -1 = not usable this connection
 static uint8_t clusterKmFails = 0;
 
@@ -694,11 +717,17 @@ static bool readClusterKm(uint32_t& km) {
 // Sources 2 and 3, in the car's units.
 static bool readOdoMarket(uint32_t& odo) {
   uint8_t f[8];
-  static uint8_t catchFails = 0;                   // broadcast missed this many times in a row
-  bool ok = catchFails < 3 && elmCatchFrame(0x5C5, f, 1500) >= 4;
+  // After 3 misses in a row the cluster is asked instead, but the broadcast is
+  // still tried every 5th read: on 2013-2017 cars the cluster rejects that
+  // request, and the cluster's km reading needs one broadcast to check
+  // against, so giving up on it for good meant no distance for the drive.
+  static uint8_t sinceTry = 0;
+  const bool tryBroadcast = odoCatchFails < 3 || ++sinceTry >= 5;
+  if (tryBroadcast) sinceTry = 0;
+  bool ok = tryBroadcast && elmCatchFrame(0x5C5, f, 1500) >= 4;
   odo = ok ? ((uint32_t)f[1] << 16) | ((uint32_t)f[2] << 8) | f[3] : 0;
   if (ok && (odo == 0 || odo == 0xFFFFFF)) ok = false;
-  if (ok) { catchFails = 0; diag.odo = "broadcast 5C5: " + hexStr(f, 8); } else if (catchFails < 3) catchFails++;
+  if (ok) { odoCatchFails = 0; diag.odo = "broadcast 5C5: " + hexStr(f, 8); } else if (tryBroadcast && odoCatchFails < 255) odoCatchFails++;
   static bool usedCluster = false;
   if (!ok) {
     uint8_t d[3];
@@ -715,7 +744,10 @@ static bool readOdoMarket(uint32_t& odo) {
 
 static void readOdometer() {
   uint8_t f[8];
-  if (!odoUnits && elmCatchFrame(0x355, f, 1500) >= 7) odoUnits = (f[6] & 0x20) ? ODO_MI : ODO_KM;
+  if (!odoUnits && unitsFails < 3) {
+    if (elmCatchFrame(0x355, f, 1500) >= 7) odoUnits = (f[6] & 0x20) ? ODO_MI : ODO_KM;
+    else unitsFails++;
+  }
   if (odoUnits && odoUnits != settings.carUnits) { settings.carUnits = odoUnits; settingsSave(); }
   // Units: the setting if forced (needed on 2018+, where 0x355 can't be heard),
   // else what the car broadcast, else the last value seen.
@@ -907,6 +939,7 @@ void setup() {
   clockBegin();          // after uiBegin: the OLED build shares its I2C bus with the RTC
   storageBegin();
   evlogBegin();
+  if (storageFormatted()) evlog("storage couldn't be read: formatted it (trip log is empty)");
   LittleFS.remove("/probe.json");   // left over from the trip meter scan experiment
   {
     // Why we (re)started: a crash or watchdog reset shows up here.
@@ -1010,7 +1043,8 @@ void loop() {
         lastError = ""; failsInRow = 0;
         lastG1 = lastG2 = lastG4 = lastG61 = 0;
         runSince = millis();
-        odoUnits = 0; clusterKm = 0; clusterKmFails = 0;
+        odoUnits = 0; unitsFails = 0; odoCatchFails = 0; clusterKm = 0; clusterKmFails = 0;
+        gearCatchFails = 0; clusterTpmsFails = 0;
         countsRead = false; countsFails = accFails = outsideFails = 0;
         lastCountsMs = millis(); lastAccMs = lastOutsideMs = 0;
         linkState = LINK_RUN;

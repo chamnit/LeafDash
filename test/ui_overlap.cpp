@@ -17,7 +17,7 @@ Settings settings; TripLive tripLive; ChargeLive chargeLive; NetStatus netStatus
 static bool CLK=true; static String NETTXT="joining...";
 bool netSetupMode(){return false;} String netShortText(){return NETTXT;}
 static TripRec T[12]; static uint32_t nT=12;
-uint32_t storageTripCount(){return nT;} bool storageReadTrip(uint32_t i, TripRec& r){ if(i>=nT) return false; r=T[i]; return true;}
+uint32_t storageTripCount(){return nT;} bool storageReadTrip(uint32_t i, TripRec& r){ if(i>=nT) return false; r=T[i]; return true;} uint32_t storageReadRange(uint32_t f, TripRec* o, uint32_t n){ uint32_t g=0; while(g<n && f+g<nT){ o[g]=T[f+g]; g++; } return g; }
 uint32_t storageUsedKB(){return 4500;} uint32_t storageTotalKB(){return 5504;}
 bool clockValid(){return CLK;} const char* clockSource(){return "phone hotspot";} uint32_t clockNow(){return 1764340000;} void settingsRequestSetup(){} void settingsSave(){}
 LeafData leaf; LinkState linkState=LINK_RUN; uint8_t failsInRow=0; uint32_t lastReplyAt=0; String dongleName="OBDII-VEEPEAK-12", dongleAddr="aa", lastError;

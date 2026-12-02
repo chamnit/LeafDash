@@ -186,7 +186,8 @@ function distM(t){return (t.m0>=0&&t.m1>=0&&t.m1>=t.m0)?t.m1-t.m0:null}
 function dist(t){var m=distM(t);return m===null?null:Math.round(toU(m)*10)/10}
 function odo(t){return t.m1>=0?Math.round(toU(t.m1)):null}
 function net(t){return (t.whU-t.whI)/1000}
-function eff(t){var d=dist(t),k=net(t);return (d!==null&&d>=0.5&&k>0.05)?d/k:null}
+// Same rule as LeafDash's screen: at least 1 km and 0.1 kWh, so short hops don't give wild numbers.
+function eff(t){var m=distM(t),d=dist(t),k=net(t);return (m!==null&&m>=1000&&k>=0.1)?d/k:null}
 function drives(){return T.filter(function(t){return !(t.flags&2)})}
 function inPeriod(t){if(period==0)return true;return t.start&&t.start>Date.now()/1000-period*86400}
 function wavg(list){var d=0,k=0;list.forEach(function(t){var x=dist(t);if(x!==null&&net(t)>0.05){d+=x;k+=net(t)}});return k>0?d/k:null}

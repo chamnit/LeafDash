@@ -79,20 +79,31 @@ bool chargeEfficiency(float& metresPerKwh, float& metres) {
   const uint32_t liveId = tripLive.active ? tripLive.id : 0;
   if (n != cachedCount || liveId != cachedSaveId) {
     cachedCount = n; cachedSaveId = liveId; dist = wh = 0;
-    TripRec newer; bool haveNewer = false;
-    for (uint32_t i = n, k = 0; i-- > 0 && k < 300; k++) {
-      TripRec r;
-      if (!storageReadTrip(i, r)) continue;
-      if (r.flags & TRIP_CHARGE) break;                              // charged with the car on
-      if (haveNewer) {                                               // charged between r and the newer trip?
-        const bool socUp = newer.socStart > r.socEnd + 100;
-        const bool gidsUp = newer.gidStart && r.gidEnd && newer.gidStart > r.gidEnd + 6;
-        if (socUp || gidsUp) break;
+    // Newest first, read 16 at a time (one file open per 16, not per trip).
+    TripRec newer; bool haveNewer = false, done = false;
+    static TripRec chunk[16];
+    for (uint32_t end = n, k = 0; end > 0 && !done && k < 300;) {
+      const uint32_t first = end > 16 ? end - 16 : 0;
+      const uint32_t got = storageReadRange(first, chunk, end - first);
+      if (got != end - first) break;
+      for (uint32_t j = got; j-- > 0 && k < 300; k++) {
+        const TripRec& r = chunk[j];
+        if (r.magic != TRIP_MAGIC) continue;
+        if (r.flags & TRIP_CHARGE) { done = true; break; }          // charged with the car on
+        if (haveNewer) {                                             // charged between r and the newer trip?
+          // GIDs when both ends have them: more than 6 up (Leaf Spy's rule).
+          // Otherwise SOC more than 3% up: SOC alone can creep up about 1%
+          // after the car sits, which isn't a charge.
+          const bool gids = newer.gidStart && r.gidEnd;
+          const bool up = gids ? newer.gidStart > r.gidEnd + 6 : newer.socStart > r.socEnd + 300;
+          if (up) { done = true; break; }
+        }
+        newer = r; haveNewer = true;
+        if (r.id == liveId) continue;                                // the running trip: live numbers below
+        uint32_t m;
+        if (tripMetres(r, m)) { dist += m; wh += (double)r.whUsed - (double)r.whIn; }
       }
-      newer = r; haveNewer = true;
-      if (r.id == liveId) continue;                                  // the running trip: live numbers below
-      uint32_t m;
-      if (tripMetres(r, m)) { dist += m; wh += (double)r.whUsed - (double)r.whIn; }
+      end = first;
     }
   }
   double d = dist, e = wh;
