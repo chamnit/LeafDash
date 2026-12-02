@@ -366,6 +366,8 @@ Not needed: trips are saved when you shift into Park. The CrowPanel does have a 
 
 To flash: open the [online ESP flasher](https://espressif.github.io/esptool-js/) in Chrome or Edge (Safari and Firefox can't talk to USB devices), plug in the board, click **Connect**, pick its port, enter the address, choose the file, and click **Program**. Then press reset. Don't tick "Erase flash": that deletes your trips.
 
+**Check the address every time.** The online flasher fills in **0x1000** by itself (right for older ESP32 boards, wrong for this one). A file written at 0x1000 overwrites the board's start-up code and settings, and the board won't start: the serial log repeats `Checksum failure`. Fix: write `leafdash-crowpanel213-full.bin` at **0x0**. Your trips survive (they're stored much further up), but settings are reset, so redo Wi-Fi setup.
+
 From a terminal instead: `esptool write-flash 0x0 release/leafdash-crowpanel213-full.bin`.
 
 ## Flashing with the Arduino IDE

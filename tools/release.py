@@ -88,6 +88,7 @@ def main():
         print(f"  {os.path.basename(full):34} {kb(full):>8}  write at 0x0 (first install, clears settings)")
         print(f"  {os.path.basename(update):34} {kb(update):>8}  write at {app_at} (update, keeps settings)")
     print("\nFlash from Chrome or Edge: https://espressif.github.io/esptool-js/")
+    print("Change the address: that page fills in 0x1000, which is wrong for these files.")
 
 
 if __name__ == "__main__":
