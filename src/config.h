@@ -93,10 +93,12 @@
 
 // Firmware/decoder version, saved in every trip record. Bump it whenever a
 // decode or calculation changes, so old trips can be corrected on export.
-#define LEAFDASH_FW 3
+#define LEAFDASH_FW 4
 // History: 1 = current sign flipped (energy out/in and peaks swapped; fixed
 //              automatically at boot, see storage.cpp)
 //          2 = sign corrected
 //          3 = energy kept counting when the pack-voltage reading lags (up to
 //              2 min old) and across reading gaps up to 30 s; before, both
 //              undercounted energy (efficiency read too high)
+//          4 = pack voltage estimated for each current reading from the
+//              learned pack resistance (was the last 5 s reading as-is)

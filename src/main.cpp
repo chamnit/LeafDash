@@ -271,11 +271,13 @@ static bool elmCommand(const char* cmd, String& reply, uint32_t timeoutMs) {
     portENTER_CRITICAL(&rxMux);
     len = rxLen; memcpy(rxSnap, rxBuf, len); rxSnap[len] = 0;
     portEXIT_CRITICAL(&rxMux);
-    // The dongle may still be busy with this command: its late reply (and
+    // The dongle may still be busy with this request: its late reply (and
     // prompt) would land in the next command's buffer and be read as that
     // reply. Any character makes the ELM stop and print a prompt: wait for
-    // it (up to 500 ms), so the next command starts clean.
-    if (elmWrite("\r")) {
+    // it (up to 500 ms), so the next command starts clean. Only for car
+    // requests: a lone CR to an idle ELM repeats the last command, which for
+    // "ATZ" on a slow clone would reset it again in the middle of setup.
+    if (strncmp(cmd, "AT", 2) != 0 && elmWrite("\r")) {
       const uint32_t t1 = millis();
       while (millis() - t1 < 500) {
         bool prompt;

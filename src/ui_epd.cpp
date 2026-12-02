@@ -831,7 +831,12 @@ static void drawEffPage() {
     for (int i = 0; i < n; i++) if (v[i] < SEG_REGEN / 2) v[i] = metresTo(v[i]);   // m/kWh -> mi/kWh or km/kWh
     const float net = (tripLive.whUsed - tripLive.whIn) / 1000.0f;
     const float avg = tripLive.distanceKnown && net > 0.05f ? metresTo(tripLive.distanceM) / net : -1;
-    String heat = tripLive.whUsed > 50 && tripLive.climateWh > 0
+    // Bottom line: efficiency without heat/A/C and accessories (what moving
+    // the car took), else the heat/A/C share.
+    float dk;
+    String heat = tripLive.distanceKnown && tripDrivingKwh(dk) && dk > 0.05f
+                ? "driving " + String(metresTo(tripLive.distanceM) / dk, 1)
+                : tripLive.whUsed > 50 && tripLive.climateWh > 0
                 ? "HVAC " + String((int)lroundf(tripLive.climateWh * 100 / tripLive.whUsed)) + "%" : String("");
     effLeft(avg, tripLive.distanceKnown ? "trip, " + String(metresTo(tripLive.distanceM), 1) + " " + distName() : String("trip"), heat);
     const String bar = "1 bar = " + String(metresTo(tripSegmentMetres()), 2) + " " + distName();

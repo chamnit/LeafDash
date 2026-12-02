@@ -211,9 +211,43 @@ static bool gearReadable() { return gearFails < 3; }
 static const uint32_t PACKV_MAX_AGE_MS = 120000;
 static bool packVoltsOk() { return leaf.g2 && leaf.packV > 100 && millis() - leaf.g2At < PACKV_MAX_AGE_MS; }
 
+// Pack voltage between readings. The voltage is read every ~5 s but the
+// current every second, and the voltage sags under load and rises with regen
+// (V = open-circuit voltage - R x current). Using a voltage read while idling
+// for a hard-acceleration second overstates the energy (and understates
+// regen). So learn the pack's resistance R from pairs of voltage readings
+// taken at different currents, and estimate the voltage for each current
+// reading from the last voltage reading: V = Vref - R x (I - Iref).
+static float packR = 0;                       // learned resistance, ohms (0 = not yet: no correction)
+static float vRef = 0, iRef = 0;              // last voltage reading and the current at that moment
+static uint32_t vRefAt = 0, lastVoltsG2 = 0;
+static bool refPaired = false;               // the reference voltage had a current read with it
+
+static void voltsUpdate() {
+  if (leaf.g2At == lastVoltsG2 || !leaf.g2 || leaf.packV <= 100 || leaf.packV >= 500) return;
+  lastVoltsG2 = leaf.g2At;
+  const float v = leaf.packV, i = leaf.currentA;
+  // The current comes from a separate request: only use it if read within
+  // 1.5 s of the voltage, or the pair says nothing about the resistance.
+  const uint32_t apart = leaf.g2At > leaf.g1At ? leaf.g2At - leaf.g1At : leaf.g1At - leaf.g2At;
+  const bool paired = leaf.g1 && apart < 1500;
+  if (paired && refPaired && vRefAt && leaf.g2At - vRefAt < 30000 && fabsf(i - iRef) > 30) {
+    const float r = -(v - vRef) / (i - iRef);     // ohms
+    if (r > 0.01f && r < 0.5f) packR = packR > 0 ? 0.9f * packR + 0.1f * r : r;
+  }
+  vRef = v; iRef = i; vRefAt = leaf.g2At; refPaired = paired;   // newest reading is always the reference
+}
+
+static float packVolts() {
+  if (packR <= 0 || !vRefAt || millis() - vRefAt > PACKV_MAX_AGE_MS) return leaf.packV;
+  const float v = vRef - packR * (leaf.currentA - iRef);
+  return std::max(0.85f * vRef, std::min(1.15f * vRef, v));   // never more than 15% from the reading
+}
+float tripPackResistance() { return packR; }
+
 static float powerKw() {
   if (!packVoltsOk()) return 0;
-  return leaf.packV * leaf.currentA / 1000.0f;   // + = out of pack
+  return packVolts() * leaf.currentA / 1000.0f;   // + = out of pack
 }
 
 static bool isBlip(const TripRec& r) {
@@ -336,6 +370,17 @@ void tripBegin() {
   }
 }
 
+bool tripDrivingKwh(float& kwh) {
+  if (!tripLive.active || !tripLive.accKnown) return false;
+  kwh = (tripLive.whUsed - tripLive.whIn - tripLive.climateWh - tripLive.auxWh) / 1000.0f;
+  return true;
+}
+bool recDrivingKwh(const TripRec& r, float& kwh) {
+  if (r.climateWh == COUNT_NONE || r.auxWh == COUNT_NONE) return false;
+  kwh = ((float)r.whUsed - (float)r.whIn - r.climateWh - r.auxWh) / 1000.0f;
+  return true;
+}
+
 bool tripGidKwh(float& kwh) {
   if (!tripLive.active || !rec.gidStart || !leaf.gids || millis() - leaf.gidsAt > 60000) return false;
   const int used = (int)rec.gidStart - (int)leaf.gids;
@@ -398,6 +443,7 @@ static void chargeUpdate(bool carOn, uint32_t now) {
 void tripUpdate() {
   const uint32_t now = millis();
   const bool carOn = linkState == LINK_RUN && failsInRow < 3 && fresh(leaf.g1, leaf.g1At);
+  voltsUpdate();
   chargeUpdate(carOn, now);
 
   if (!tripLive.active) {
@@ -503,8 +549,10 @@ void tripUpdate() {
       climateWh += leaf.climateW * hours;
       tripLive.climateWh = climateWh;
       auxWh += leaf.auxW * hours;
+      tripLive.auxWh = auxWh;
     }
     accSeen = true;
+    tripLive.accKnown = true;
     lastAccSeen = leaf.accAt;
   }
   if (leaf.outsideAt != lastOutsideSeen) {
@@ -624,6 +672,7 @@ void tripGear(int8_t gear) {
       wasMoving = false;
       rec.flags |= TRIP_PARKED;
       learnSpeedScale();
+      if (packR > 0) evlog("pack resistance %u milliohm (for the voltage between readings)", (unsigned)lroundf(packR * 1000));
       save("Park");
       wantOdo = true;
       parkSavePending = true;

@@ -11,24 +11,24 @@ static const char* NAMES[M_COUNT] = {
   "Capacity (Ah)", "Pack temperature", "Tire pressures", "Cell spread", "Lowest cell",
   "Pack voltage", "12V battery", "Power", "Trip distance", "Trip efficiency", "Blank",
   "Trip energy, net (kWh)", "Trip regen (kWh)", "Time", "Date", "Speed",
-  "Trip energy used (kWh)", "Efficiency since charge",
+  "Trip energy used (kWh)", "Efficiency since charge", "Trip efficiency, driving only",
 };
 static const char* SHORT[M_COUNT] = {
   "kWh", "SOC", "GIDs", "Range", "SOH", "Hx", "Ah", "Temp", "Tires",
   "Spread", "Low", "Pack", "12V", "Power", "Trip", "Eff", "",
   "Net", "Regen", "Time", "Date", "Speed",
-  "Used", "Chg eff",
+  "Used", "Chg eff", "Drv eff",
 };
 static const char* MENU[M_COUNT] = {
   "Pack kWh", "SOC", "GIDs", "Range", "SOH", "Hx", "Capacity Ah", "Pack temp", "Tires",
   "Cell spread", "Lowest cell", "Pack volts", "12V battery", "Power", "Trip distance", "Trip eff", "Blank",
   "Trip kWh net", "Trip regen", "Time", "Date", "Speed",
-  "Trip kWh used", "Charge eff",
+  "Trip kWh used", "Charge eff", "Drive-only eff",
 };
 
 const uint8_t METRIC_ORDER[M_COUNT] = {
   M_KWH, M_SOC, M_GIDS, M_RANGE, M_SOH, M_HX, M_AH, M_TEMP, M_TIRES, M_SPREAD, M_LOWCELL,
-  M_PACKV, M_V12, M_POWER, M_TRIPDIST, M_TRIPEFF, M_CHGEFF, M_TRIPOUT, M_TRIPREGEN, M_TRIPKWH, M_SPEED, M_TIME, M_DATE, M_BLANK,
+  M_PACKV, M_V12, M_POWER, M_TRIPDIST, M_TRIPEFF, M_DRVEFF, M_CHGEFF, M_TRIPOUT, M_TRIPREGEN, M_TRIPKWH, M_SPEED, M_TIME, M_DATE, M_BLANK,
 };
 
 uint8_t metricNext(uint8_t id, int dir) {
@@ -200,6 +200,12 @@ bool metricValue(uint8_t id, String& value, String& unit, String& suffix) {
       unit = ""; suffix = String(" ") + distName() + "/kWh chg";
       if (!chargeEfficiency(e, m)) return false;
       value = String(metresTo(e), 1); return true;
+    }
+    case M_DRVEFF: {                     // without heater/A/C and accessories: what moving the car took
+      float k;
+      unit = ""; suffix = String(" ") + distName() + "/kWh drv";
+      if (!tripLive.active || !tripLive.distanceKnown || !tripDrivingKwh(k) || k < 0.05f) return false;
+      value = String(metresTo(tripLive.distanceM) / k, 1); return true;
     }
     case M_TRIPOUT:
       unit = "kWh"; suffix = " kWh used";

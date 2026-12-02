@@ -80,7 +80,7 @@ static void drawMain() {
   float lo = 0, hi = 0;
   String tires = tireRange(lo, hi) ? String((int)lroundf(lo)) + "-" + String((int)lroundf(hi)) + "psi" : String("--psi");
   String t   = val(g4, fmtTemp(leaf.tMax) + tempUnit());
-  String soh = String("SOH") + val(g1, String(leaf.sohPct, 0) + "%");
+  String soh = String("SOH") + val(g1, String(leaf.sohPct, 2));      // two decimals, as everywhere; no "%" so it fits next to the temperature
   (void)g2;
   oled.drawStr(0, 63, tires.c_str());
   oled.drawStr((128 - oled.getStrWidth(t.c_str())) / 2, 63, t.c_str());
@@ -90,7 +90,7 @@ static void drawMain() {
 static void drawHealth() {
   header("HEALTH");
   const bool g1 = fresh(leaf.g1, leaf.g1At);
-  row(24, "SOH (est)", val(g1, String(leaf.sohPct, 1) + " %"));
+  row(24, "SOH",       val(g1, String(leaf.sohPct, 2) + " %"));      // the battery's own SOH once read (group 0x61), else Ah / new Ah
   row(37, "Hx",        val(g1, String(leaf.hxPct, 2) + " %"));
   row(50, "Capacity",  val(g1, String(leaf.ah, 2) + " Ah"));
   row(63, "12V batt",  val(g1 && leaf.v12 > 0, String(leaf.v12, 2) + " V"));
@@ -125,7 +125,7 @@ static void drawTrip() {
     mins = r.durationS / 60;
   }
   const char* u = distName();
-  row(24, "Distance", val(distOk, String(dist, 0) + " " + u));
+  row(24, "Distance", val(distOk, fmtDist(dist) + " " + u));
   row(37, "Energy",   String(kwh, 1) + " kWh");
   row(50, "Eff",      val(distOk && kwh > 0.05f, String(dist / kwh, 1) + " " + u + "/kWh"));
   row(63, "SOC/time", String(soc, 1) + "% " + String(mins) + "m");

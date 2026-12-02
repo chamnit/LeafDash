@@ -8,6 +8,7 @@
 // power cut that comes without Park (or a dongle that can't read the gear).
 #pragma once
 #include <Arduino.h>
+#include "storage.h"
 
 struct TripLive {
   bool active = false;
@@ -18,6 +19,8 @@ struct TripLive {
   float distanceM = 0;         // metres (show with metresTo())
   bool distanceKnown = false;
   float climateWh = 0;         // heater / A/C energy so far
+  float auxWh = 0;             // other accessories (lights, fans, 12V) so far
+  bool accKnown = false;       // climate / accessory power has been read this trip
   bool moving = false;         // in Drive/Reverse (or gear unknown and trip running)
   bool savedInPark = false;    // shifted into Park and saved; cleared on Drive
   float speedKmh = -1;         // from the wheel-speed signal, once calibrated (-1 = unknown)
@@ -77,3 +80,13 @@ void tripNew();
 // efficiency figure like Leaf Spy's. False until at least GID_MIN_USED are used.
 static const int GID_MIN_USED = 10;
 bool tripGidKwh(float& kwh);
+
+// Pack resistance learned from voltage and current readings (ohms, 0 = not
+// yet), used to estimate the voltage between voltage readings.
+float tripPackResistance();
+
+// Driving-only energy: net energy minus heater/A/C and accessories (kWh), so
+// what moved the car. False if the accessory power wasn't read.
+bool tripDrivingKwh(float& kwh);
+// The same for a saved trip.
+bool recDrivingKwh(const TripRec& r, float& kwh);

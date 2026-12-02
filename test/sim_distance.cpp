@@ -127,6 +127,27 @@ int main(){
     printf("  %.2f mi/kWh over %.1f mi (expected %.2f over 12.0) %s\n", ok?e/1609.344:0, ok?m/1609.344:0, want, ok&&fabs(e/1609.344-want)<0.02&&fabs(m/1609.344-12)<0.05?"ok":"WRONG");
     if(!(ok&&fabs(e/1609.344-want)<0.02)) bad++;
   }
+  puts("pack voltage sag (V = 380 - 0.1 x current), voltage read every 5 s:");
+  { // stop-and-go: 10 s at 150 A, 10 s at 40 A, 5 s regen at -60 A, 5 s stopped at 5 A
+    leaf.socPct=80; leaf.accAt=0; leaf.g1=leaf.g2=true; leaf.g1At=leaf.g2At=g_ms;
+    double tOut=0,tIn=0,nOut=0,nIn=0,vLast=380;
+    for(int t=0;t<1800;t++){
+      g_ms+=1000; const int c=t%30; const double I = c<10?150: c<20?40: c<25?-60: 5; const double V=380-0.1*I;
+      const double p=V*I/3600; if(p>0) tOut+=p; else tIn+=-p;
+      if(t%5==2){ leaf.packV=V; leaf.g2At=g_ms; vLast=V; }
+      const double pn=vLast*I/3600; if(pn>0) nOut+=pn; else nIn+=-pn;     // what using the last reading as-is gives
+      leaf.currentA=I; leaf.g1At=g_ms; failsInRow=0; tripUpdate();
+      if(tripWantsOdometer()) tripOdometer(true,40000+t/90,ODO_MI);
+      if(tripWantsGear()) tripGear(GEAR_DRIVE);
+    }
+    leaf.g1=false; for(int i=0;i<60;i++){ g_ms+=1000; failsInRow=5; tripUpdate(); } leaf.g1=true;
+    TripRec r; storageReadTrip(storageTripCount()-1,r);
+    const double eNet=(double)r.whUsed-r.whIn, tNet=tOut-tIn, nNet=nOut-nIn;
+    printf("  learned resistance %.3f ohm (true 0.100)\n", tripPackResistance());
+    printf("  net energy: true %.0f Wh, LeafDash %.0f Wh (%+.1f%%), last reading as-is %.0f Wh (%+.1f%%) %s\n",
+           tNet, eNet, 100*(eNet-tNet)/tNet, nNet, 100*(nNet-tNet)/tNet, fabs(eNet-tNet)<0.3*fabs(nNet-tNet)+0.005*tNet?"ok":"WRONG");
+    if(!(fabs(eNet-tNet)<0.3*fabs(nNet-tNet)+0.005*tNet)) bad++;
+  }
   puts("dropping a blip trip:");
   { const uint32_t before=storageTripCount(); const size_t bytes=g_fs.files["/trips.bin"].size();
     TripRec r; memset(&r,0,sizeof r); r.odoStartM=r.odoEndM=ODO_NONE; r.flags=0; uint32_t i=storageNewTrip(r);

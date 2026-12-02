@@ -11,6 +11,7 @@ enum MetricId : uint8_t {
   M_TRIPKWH, M_TRIPREGEN, M_TIME, M_DATE, M_SPEED,
   M_TRIPOUT,     // energy out of the pack this trip (before regen); M_TRIPKWH is the net
   M_CHGEFF,      // efficiency since the last charge
+  M_DRVEFF,      // trip efficiency without heat/A/C and accessories
   M_COUNT
 };
 

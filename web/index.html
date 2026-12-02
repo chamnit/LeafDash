@@ -180,6 +180,8 @@ function odo(t){return t.m1>=0?Math.round(toU(t.m1)):null}
 function net(t){return (t.whU-t.whI)/1000}
 // Same rule as LeafDash's screen: at least 1 km and 0.1 kWh, so short hops don't give wild numbers.
 function eff(t){var m=distM(t),d=dist(t),k=net(t);return (m!==null&&m>=1000&&k>=0.1)?d/k:null}
+// Without heat/A/C and accessories: what moving the car took (needs their power readings).
+function deff(t){if(!(t.clim>=0&&t.aux>=0))return null;var m=distM(t),k=net(t)-(t.clim+t.aux)/1000;return (m!==null&&m>=1000&&k>=0.1)?dist(t)/k:null}
 function drives(){return T.filter(function(t){return !(t.flags&2)})}
 function inPeriod(t){if(period==0)return true;return t.start&&t.start>Date.now()/1000-period*86400}
 function wavg(list){var d=0,k=0;list.forEach(function(t){var x=dist(t);if(x!==null&&net(t)>0.05){d+=x;k+=net(t)}});return k>0?d/k:null}
@@ -345,7 +347,8 @@ var COLS=[
  ['time','Start','',function(t){return t.start?hm(t.start):''}],
  ['dist','Distance',function(){return du()},function(t){return t.flags&2?'Charging':(dist(t)!==null?f(dist(t),1):'')}],
  ['eff','Efficiency',eu,function(t){var e=eff(t);return e?f(e,1):''}],
- ['net','Used','kWh',function(t){return t.flags&2?'+'+f(-net(t),1):f(net(t),2)}],
+ ['deff','Driving only',eu,function(t){var e=deff(t);return e?f(e,1):''}],
+ ['net','Used (net)','kWh',function(t){return t.flags&2?'+'+f(-net(t),1):f(net(t),2)}],
  ['out','Energy out','kWh',function(t){return f(t.whU/1000,2)}],
  ['regen','Regen','kWh',function(t){return f(t.whI/1000,2)}],
  ['hvac','Heat & A/C','kWh',function(t){return t.clim>=0?f(t.clim/1000,2):''}],

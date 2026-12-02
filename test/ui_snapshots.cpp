@@ -27,6 +27,7 @@ void settingsSwapTires(uint8_t a, uint8_t b){ std::swap(settings.tireMap[a],sett
 void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
 static float GIDKWH=3.4f; bool netJoining(){return false;} void netRetry(){} void settingsApplyTimezone(){} void tripNew(){} void tripEnd(const char*){}
 bool tripGidKwh(float& k){ k=GIDKWH; return GIDKWH>0; }
+bool tripDrivingKwh(float& k){ if(!tripLive.accKnown) return false; k=(tripLive.whUsed-tripLive.whIn-tripLive.climateWh-tripLive.auxWh)/1000; return true; } float tripPackResistance(){ return 0.1f; }
 
 static int problems=0; static int shot=0;
 static void snap(const char* f){ FILE*o=fopen(f,"w"); fprintf(o,"P1\n%d %d\n",W,H); for(int y=0;y<H;y++){for(int x=0;x<W;x++) fprintf(o,"%d ",cv.getPixel(x,y)?1:0); fprintf(o,"\n");} fclose(o);} static std::set<std::string> seenMsg;
@@ -58,7 +59,7 @@ int main(){
     r.flags=TRIP_COMPLETE; if(dist[11-i]==0){ r.flags=TRIP_CHARGE; r.odoEndM=r.odoStartM; r.whUsed=50; r.whIn=21000; } }
   for(int i=0;i<50;i++) SEGS[nS++]=(i==31)?SEG_REGEN:(i==40)?300*1609.3f:(3.6f+0.6f*sin(i*0.45f)+0.3f*sin(i*1.7f))*1609.3f;   // bar 40: a coasting stretch, off the scale
   tripLive.active=true; tripLive.moving=true; tripLive.distanceKnown=true; tripLive.distanceM=12.4*1609.344f; tripLive.whUsed=3900; tripLive.whIn=650;
-  tripLive.climateWh=420; tripLive.startMs=0; tripLive.socStart=84.1; tripLive.speedKmh=56; tripLive.speedAt=millis();
+  tripLive.climateWh=420; tripLive.auxWh=300; tripLive.accKnown=true; tripLive.startMs=0; tripLive.socStart=84.1; tripLive.speedKmh=56; tripLive.speedAt=millis();
   for(long i=0;i<144000;i++) millis();   // the screen clock: about 24 minutes into the drive
   lastReplyAt=millis();
   live(18.2);

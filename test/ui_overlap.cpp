@@ -29,6 +29,7 @@ void settingsSwapTires(uint8_t a, uint8_t b){ std::swap(settings.tireMap[a],sett
 void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
 static float GIDKWH=11.2f; bool netJoining(){return false;} void netRetry(){} void settingsApplyTimezone(){} void tripNew(){} void tripEnd(const char*){}
 bool tripGidKwh(float& k){ k=GIDKWH; return GIDKWH>0; }
+bool tripDrivingKwh(float& k){ if(!tripLive.accKnown) return false; k=(tripLive.whUsed-tripLive.whIn-tripLive.climateWh-tripLive.auxWh)/1000; return true; } float tripPackResistance(){ return 0.1f; }
 
 static int problems=0; static int shot=0;
 static void snap(const char* f){ FILE*o=fopen(f,"w"); fprintf(o,"P1\n%d %d\n",W,H); for(int y=0;y<H;y++){for(int x=0;x<W;x++) fprintf(o,"%d ",cv.getPixel(x,y)?1:0); fprintf(o,"\n");} fclose(o);} static std::set<std::string> seenMsg;
@@ -55,7 +56,7 @@ int main(){
     leaf.outsideC=-18; leaf.outsideAt=millis(); leaf.climateW=5500; leaf.auxW=1200; leaf.accAt=millis(); };
   for(int i=0;i<12;i++){TripRec& r=T[i]; memset(&r,0,sizeof r); r.magic=TRIP_MAGIC; r.id=i+1; r.startEpoch=1764340000-(11-i)*86400*3; r.odoStartM=100000000+i*500000; r.odoEndM=r.odoStartM+(i%3==0?160770:12000); r.whUsed=9900+i*100; r.whIn=300; r.ah100=11533; r.hx100=10527; r.flags=(i==10)?TRIP_CHARGE:TRIP_COMPLETE; if(i==10) r.whIn=45000;}
   for(int i=0;i<40;i++) SEGS[nS++]=(i%7==0)?SEG_REGEN:(2.1f+i%5)*1609.3f;
-  tripLive.active=true; tripLive.moving=true; tripLive.distanceKnown=true; tripLive.distanceM=188.4*1609.3f; tripLive.whUsed=48500; tripLive.whIn=2500; tripLive.climateWh=9900; tripLive.startMs=0; tripLive.socStart=100;
+  tripLive.active=true; tripLive.moving=true; tripLive.distanceKnown=true; tripLive.distanceM=188.4*1609.3f; tripLive.whUsed=48500; tripLive.whIn=2500; tripLive.climateWh=9900; tripLive.auxWh=300; tripLive.accKnown=true; tripLive.startMs=0; tripLive.socStart=100;
   chargeLive.active=true; chargeLive.kw=46.8; chargeLive.whAdded=27800; chargeLive.socStart=12;
   // ---- data pages, several power values and status-icon combos
   float kws[3]={-45,120,8}; int iconCombos[3][2]={{0,1},{1,0},{1,1}};
