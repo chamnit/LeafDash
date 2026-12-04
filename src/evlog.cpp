@@ -2,8 +2,10 @@
 #include <LittleFS.h>
 #include <stdarg.h>
 
-static const char* CUR = "/events.log";
-static const char* PREV = "/events.prev.log";
+// This power-on and the three before it. A drive's log used to be lost after
+// two power-ons at home (e.g. plugging LeafDash in indoors to read trips).
+static const char* LOGS[EVLOG_KEEP] = { "/events.log", "/events.prev.log", "/events.2.log", "/events.3.log" };
+static const char* CUR = LOGS[0];
 static bool ready = false, full = false;
 static size_t written = 0;
 static char lastMsg[96] = "";
@@ -36,8 +38,9 @@ static void flushRepeats() {
 }
 
 void evlogBegin() {
-  if (LittleFS.exists(PREV)) LittleFS.remove(PREV);
-  if (LittleFS.exists(CUR)) LittleFS.rename(CUR, PREV);
+  if (LittleFS.exists(LOGS[EVLOG_KEEP - 1])) LittleFS.remove(LOGS[EVLOG_KEEP - 1]);
+  for (int i = EVLOG_KEEP - 1; i > 0; i--)
+    if (LittleFS.exists(LOGS[i - 1])) LittleFS.rename(LOGS[i - 1], LOGS[i]);
   ready = true;
   written = 0;
   full = false;
@@ -62,9 +65,10 @@ void evlog(const char* fmt, ...) {
   lastAt = now;
 }
 
-String evlogRead(bool previous) {
-  if (!previous) flushRepeats();
-  File f = LittleFS.open(previous ? PREV : CUR, "r");
+String evlogRead(int age) {
+  if (age < 0 || age >= EVLOG_KEEP) return "";
+  if (age == 0) flushRepeats();
+  File f = LittleFS.open(LOGS[age], "r");
   if (!f) return "";
   String s = f.readString();
   f.close();

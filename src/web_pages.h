@@ -157,7 +157,7 @@ details pre{white-space:pre-wrap;font-size:12px;background:var(--panel);padding:
 <p class="note">On iPhone, downloads don't work in the Wi-Fi sign-in pop-up. Open this page in Safari instead, at <b class="host">http://leafdash.local</b> (or http://192.168.4.1 on LeafDash's own network).</p>
 <p class="note" id="info"></p>
 <details id="diagBox"><summary>Diagnostics (raw replies from the car, connection log)</summary><pre id="diag"></pre>
-<p class="note">Connection log: what LeafDash did with Bluetooth, Wi-Fi and the car, this power-on and the one before. If something didn't connect, power-cycle LeafDash and look at "Previous power-on". <a href="/events.txt">Open as text</a></p><pre id="events">Loading...</pre>
+<p class="note">Connection log: what LeafDash did with Bluetooth, Wi-Fi and the car, this power-on and the three before. If something didn't connect, power-cycle LeafDash and look at "Previous power-on". <a href="/events.txt">Open as text</a></p><pre id="events">Loading...</pre>
 </details>
 </main>
 <script>

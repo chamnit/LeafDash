@@ -426,10 +426,14 @@ static void addRoutes() {
   // What happened this power-on and the one before (Bluetooth, Wi-Fi, car).
   server.on("/events.txt", HTTP_GET, [] {
     lastWebMs = millis();
-    String prev = evlogRead(true), cur = evlogRead(false);
-    server.send(200, "text/plain; charset=utf-8",
-                "This power-on (minutes:seconds since power-on):\n" + (cur.length() ? cur : String("(nothing yet)\n")) +
-                "\nPrevious power-on:\n" + (prev.length() ? prev : String("(none saved)\n")));
+    static const char* TITLE[EVLOG_KEEP] = { "This power-on", "Previous power-on", "2 power-ons ago", "3 power-ons ago" };
+    String out;
+    for (int a = 0; a < EVLOG_KEEP; a++) {
+      const String l = evlogRead(a);
+      if (a && !l.length()) continue;
+      out += String(a ? "\n" : "") + TITLE[a] + (a ? "" : " (minutes:seconds since power-on)") + ":\n" + (l.length() ? l : String("(nothing yet)\n"));
+    }
+    server.send(200, "text/plain; charset=utf-8", out);
   });
   server.on("/api/cols", HTTP_POST, [saveLayout] { saveLayout(settings.cols); });
   server.on("/api/chart", HTTP_POST, [saveLayout] { saveLayout(settings.chart); });

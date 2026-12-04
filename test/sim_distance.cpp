@@ -115,7 +115,7 @@ int main(){
   expect("power swinging out/regen every second: regen", r.whIn, ti, 3);
   puts("switched off in Drive after a stop:");
   r=energyTrip(400,[](int t,double& kw,bool&,bool&,bool& mv){ mv=true; kw = t<300 ? 18 : 0.4; },to,ti,false);
-  printf("  last save covers %u s of the 400 s trip (stop began at 300 s) %s\n",(unsigned)r.durationS, r.durationS>=300?"ok":"WRONG");
+  printf("  last save covers %u s of the 400 s trip (stop began at 300 s) %s\n",(unsigned)r.durationS, r.durationS>=301?"ok":"WRONG");
   if(r.durationS<300) bad++;
   tripEnd();
   puts("efficiency since charge:");
@@ -126,6 +126,21 @@ int main(){
     float e,m; bool ok=chargeEfficiency(e,m); double want=12/(8/3.5+4/2.5);
     printf("  %.2f mi/kWh over %.1f mi (expected %.2f over 12.0) %s\n", ok?e/1609.344:0, ok?m/1609.344:0, want, ok&&fabs(e/1609.344-want)<0.02&&fabs(m/1609.344-12)<0.05?"ok":"WRONG");
     if(!(ok&&fabs(e/1609.344-want)<0.02)) bad++;
+  }
+  puts("saving while driving (no battery: power can go at any moment):");
+  { double to2,ti2; TripRec r;
+    // 4 min of steady driving, never stopping, power cut without Park: the last backup is at most 30 s old
+    r=energyTrip(240,[](int,double& kw,bool&,bool&,bool& mv){ mv=true; kw=15; },to2,ti2,false);
+    printf("  power cut after 240 s of driving: saved up to %u s %s\n",(unsigned)r.durationS, r.durationS>=205?"ok":"WRONG");
+    if(r.durationS<205) bad++;
+    tripEnd();
+    // 100 s of driving, then the dongle link drops: saved at that moment
+    r=energyTrip(100,[](int,double& kw,bool&,bool&,bool& mv){ mv=true; kw=15; },to2,ti2,false);
+    g_ms+=1000; failsInRow=5; tripUpdate(); failsInRow=0;
+    storageReadTrip(storageTripCount()-1,r);
+    printf("  link lost after 100 s: saved up to %u s %s\n",(unsigned)r.durationS, r.durationS>=99?"ok":"WRONG");
+    if(r.durationS<99) bad++;
+    leaf.g1=false; for(int i=0;i<60;i++){ g_ms+=1000; failsInRow=5; tripUpdate(); } leaf.g1=true; failsInRow=0;
   }
   puts("pack voltage sag (V = 380 - 0.1 x current), voltage read every 5 s:");
   { // stop-and-go: 10 s at 150 A, 10 s at 40 A, 5 s regen at -60 A, 5 s stopped at 5 A

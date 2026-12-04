@@ -194,10 +194,19 @@ int tripSegments(float* out, int max) {
 }
 uint32_t tripSegmentCount() { return segCount; }
 
-static const uint32_t BACKUP_SAVE_MS = 5UL * 60 * 1000;   // safety save while driving
+// Backup saves. The board has no battery: switching the car off cuts its
+// power at once, so whatever isn't saved is lost. Every 30 s while driving
+// (was 5 min: a short drive never got one), every minute while parked with
+// the car on. Each save rewrites one 96-byte record; LittleFS spreads the
+// writes over the whole 5 MB, so even a save every 30 s is far below what the
+// flash can take.
+static const uint32_t BACKUP_SAVE_MS = 30000;
+static const uint32_t BACKUP_PARKED_MS = 60000;
+static const uint32_t STOP_SAVE_MS = 2000;                // standing still in Drive this long: save
 static const uint32_t ODO_EVERY_MS = 60000;
 static const uint32_t ODO_MOVING_MS = 3000;   // while driving: catches each odometer step within 3 s
 static const uint32_t GEAR_EVERY_MS = 2000;
+static const uint32_t GEAR_STOPPED_MS = 800;              // standing still: Park may come any second
 static const uint32_t GEAR_SLOW_MS = 30000;               // after 3 failed gear reads
 static const uint32_t END_AFTER_MS = 45000;               // car silent this long = trip over
 
@@ -295,12 +304,17 @@ static void fillEnd() {
 }
 
 // One 96-byte record rewrite. Takes a few ms.
+static bool saveFailedLogged = false;
 static void save(const char* why) {
   if (!tripLive.active) return;
   fillEnd();
-  storageWriteTrip(recIndex, rec);
+  const bool ok = storageWriteTrip(recIndex, rec);
   lastSaveMs = millis();
-  Serial.printf("[trip] %u saved (%s)\n", (unsigned)rec.id, why);
+  Serial.printf("[trip] %u saved (%s)%s\n", (unsigned)rec.id, why, ok ? "" : " FAILED");
+  // A failed write is rare but loses the drive: always say so (once per trip
+  // in a row, the log collapses repeats anyway).
+  if (!ok && !saveFailedLogged) { evlog("trip %u: couldn't save (%s, record %u)", (unsigned)rec.id, why, (unsigned)recIndex); saveFailedLogged = true; }
+  if (ok) saveFailedLogged = false;
 }
 
 static void start() {
@@ -452,7 +466,15 @@ void tripUpdate() {
   }
 
   if (!carOn) {
-    if (!carOffSince) carOffSince = now;
+    // The car stopped answering (switched off, or the dongle link dropped).
+    // Save right away: if the car is being switched off, power goes any
+    // second; if it's a link drop mid-drive, nothing more can be measured
+    // until it's back, and the car may be switched off before then.
+    if (!carOffSince) {
+      carOffSince = now;
+      save("car not answering");
+      evlog("trip %u: car stopped answering, saved", (unsigned)rec.id);
+    }
     if (now - carOffSince > END_AFTER_MS) { tripEnd(); carOffSince = 0; }
     return;
   }
@@ -537,7 +559,7 @@ void tripUpdate() {
       if (!still) { stopSince = 0; stopSaved = false; }
       else if (!stopSaved) {
         if (!stopSince) stopSince = now;
-        else if (now - stopSince >= 5000) { stopSaved = true; save("stopped"); wantOdo = true; }
+        else if (now - stopSince >= STOP_SAVE_MS) { stopSaved = true; save("stopped"); wantOdo = true; }
       }
     }
   }
@@ -563,7 +585,7 @@ void tripUpdate() {
   if (!tripLive.moving && gearReadable()) { lastRaw = 0; lastSpdMs = now; }   // in Park: not rolling
   if (odoFirstM != ODO_NONE) tripDistanceUpdate();
   if (now - lastOdoMs >= (tripLive.moving ? ODO_MOVING_MS : ODO_EVERY_MS)) wantOdo = true;
-  if (now - lastSaveMs >= BACKUP_SAVE_MS) save("backup");
+  if (now - lastSaveMs >= (tripLive.moving ? BACKUP_SAVE_MS : BACKUP_PARKED_MS)) save("backup");
 }
 
 // Live distance for the screen, between odometer steps too.
@@ -646,16 +668,26 @@ void tripOdometer(bool ok, uint32_t odo, uint8_t units) {
     parkSavePending = false;
     save("final odometer");
     tripLive.savedInPark = true;       // now the screen may say "saved"
+    evlog("trip %u: saved at Park (%.1f km, %.2f kWh net)", (unsigned)rec.id,
+          tripLive.distanceKnown ? tripLive.distanceM / 1000.0f : 0.0f, (tripLive.whUsed - tripLive.whIn) / 1000.0f);
   }
 }
 
 bool tripWantsGear() {
-  return tripLive.active && millis() - lastGearMs >= (gearReadable() ? GEAR_EVERY_MS : GEAR_SLOW_MS);
+  // Standing still in Drive: check more often, so Park is caught (and saved)
+  // before the car can be switched off.
+  const uint32_t every = !gearReadable() ? GEAR_SLOW_MS : (tripLive.moving && stopSince) ? GEAR_STOPPED_MS : GEAR_EVERY_MS;
+  return tripLive.active && millis() - lastGearMs >= every;
 }
 
 void tripGear(int8_t gear) {
   lastGearMs = millis();
-  if (gear == GEAR_UNKNOWN) { if (gearFails < 255) gearFails++; return; }
+  if (gear == GEAR_UNKNOWN) {
+    if (gearFails < 255) gearFails++;
+    if (gearFails == 3 && tripLive.active) evlog("gear: no reading 3 times; Park can't be seen, saving at every stop");
+    return;
+  }
+  if (gearFails >= 3 && tripLive.active) evlog("gear: reading again");
   gearFails = 0;
   if (!tripLive.active) return;
   if (gear == GEAR_DRIVE || gear == GEAR_REVERSE) {
