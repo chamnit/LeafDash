@@ -195,13 +195,12 @@ int tripSegments(float* out, int max) {
 uint32_t tripSegmentCount() { return segCount; }
 
 // Backup saves. The board has no battery: switching the car off cuts its
-// power at once, so whatever isn't saved is lost. Every 30 s while driving
-// (was 5 min: a short drive never got one), every minute while parked with
-// the car on. Each save rewrites one 96-byte record; LittleFS spreads the
-// writes over the whole 5 MB, so even a save every 30 s is far below what the
-// flash can take.
-static const uint32_t BACKUP_SAVE_MS = 30000;
-static const uint32_t BACKUP_PARKED_MS = 60000;
+// power at once, so whatever isn't saved is lost. Every minute while driving
+// (was 5 min: a short drive never got one), every 2 minutes while parked
+// with the car on. Stops, Park and the car going quiet save on their own, so
+// these only cover the stretch since the last of those.
+static const uint32_t BACKUP_SAVE_MS = 60000;
+static const uint32_t BACKUP_PARKED_MS = 120000;
 static const uint32_t STOP_SAVE_MS = 2000;                // standing still in Drive this long: save
 static const uint32_t ODO_EVERY_MS = 60000;
 static const uint32_t ODO_MOVING_MS = 3000;   // while driving: catches each odometer step within 3 s

@@ -129,10 +129,10 @@ int main(){
   }
   puts("saving while driving (no battery: power can go at any moment):");
   { double to2,ti2; TripRec r;
-    // 4 min of steady driving, never stopping, power cut without Park: the last backup is at most 30 s old
+    // 4 min of steady driving, never stopping, power cut without Park: the last backup is at most a minute old
     r=energyTrip(240,[](int,double& kw,bool&,bool&,bool& mv){ mv=true; kw=15; },to2,ti2,false);
-    printf("  power cut after 240 s of driving: saved up to %u s %s\n",(unsigned)r.durationS, r.durationS>=205?"ok":"WRONG");
-    if(r.durationS<205) bad++;
+    printf("  power cut after 240 s of driving: saved up to %u s %s\n",(unsigned)r.durationS, r.durationS>=175?"ok":"WRONG");
+    if(r.durationS<175) bad++;
     tripEnd();
     // 100 s of driving, then the dongle link drops: saved at that moment
     r=energyTrip(100,[](int,double& kw,bool&,bool&,bool& mv){ mv=true; kw=15; },to2,ti2,false);

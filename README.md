@@ -284,11 +284,11 @@ SOC at start and end is also kept, for the on-screen trip summary, but isn't exp
 **When it saves.** The car's USB port loses power the instant you switch off, so the trip is saved before that:
 - **Shift into Park:** LeafDash checks the gear selector every 2 s while moving, and every 0.8 s once you've stopped (car CAN message 0x421). Going from Drive or Reverse into Park saves the trip, reads the odometer, saves again, then shows **"Trip saved"**. That takes a few seconds.
 - **Stopped in Drive:** once per stop, after standing still for 2 s (a light, a drive-thru, or just before you shift into Park). If you switch off without Park, or before the Park save, the trip is kept up to that stop.
-- **Backup:** every 30 s while driving, every minute while parked with the car on.
+- **Backup:** every minute while driving, every 2 minutes while parked with the car on.
 - **Car stops answering:** saved at once (the car being switched off, or the dongle link dropping mid-drive).
 - **Before a restart:** the trip is closed and saved before the setup network starts, and before LeafDash restarts after you save settings on the web page.
 
-That's about 120 writes an hour of driving. Each rewrites one 96-byte record and takes a few milliseconds; LittleFS spreads writes over the whole 5 MB, so the flash will outlast the car many times over.
+That's about 60 writes an hour of driving, plus one per stop. Each rewrites one 96-byte record and takes a few milliseconds; LittleFS spreads writes over the whole 5 MB, so the flash will outlast the car many times over.
 The connection log notes each Park save ("trip 12: saved at Park, 8.4 km"), any save that failed, and the gear reading going missing, and it keeps the last four power-ons.
 LittleFS never corrupts a file if power is cut mid-write.
 
