@@ -537,6 +537,9 @@ static String normName(const String& in) {
 }
 
 static void startSta(StaTarget t) {
+  Serial.printf("[wifi] trying %s (%s)\n", targetName(t),
+                t == STA_HOME && homeCh > 0 && staFails == 0 && notSeen[STA_HOME] == 0 ? "straight to the saved access point" :
+                t == STA_HOTSPOT && hsExact.length() && staFails % 3 != 2 ? "by name" : "scan first");
   WiFi.mode(netStatus.apOn ? WIFI_AP_STA : WIFI_STA);
   WiFi.setHostname(netHostName().c_str());          // name shown in the router's device list
   staTarget = t;
@@ -653,6 +656,13 @@ static void staOff() {
 
 // Connection attempt in progress / connection dropped.
 static void serviceSta(uint32_t now) {
+  // Read the clock here, not the caller's: when an attempt was just started
+  // in the same pass, the caller's time is a few ms before staStartMs, and
+  // "now - staStartMs" wrapped around to a huge number, so every attempt was
+  // judged timed out the instant it began (the by-name hotspot join and the
+  // saved-access-point home join failed every time; the scan step was cut
+  // short to "scan failed, joining directly").
+  now = millis();
   if (staScanning) {
     const int n = WiFi.scanComplete();
     if (n >= 0) scanDone(n, now);
@@ -714,7 +724,9 @@ bool netSetupMode() { return setupMode; }
 bool netJoining() { return staTrying; }
 void netCarOn() { hotspotUntil = millis() + HOTSPOT_CAR_MS; }
 
-static bool btHold = false;
+// Starts held: netService() runs once before loop() first sets this, and a
+// join started then fought the first dongle connection (and timed out).
+static bool btHold = true;
 void netHoldForBluetooth(bool hold) { btHold = hold; }
 
 void netRetry() {
