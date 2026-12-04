@@ -13,6 +13,7 @@ struct Preferences {
   float getFloat(const char* k, float d) { return get(k, d); }           void putFloat(const char* k, float v) { put(k, v); }
   bool getBool(const char* k, bool d) { return get(k, d); }              void putBool(const char* k, bool v) { put(k, v); }
   uint8_t getUChar(const char* k, uint8_t d) { return get(k, d); }       void putUChar(const char* k, uint8_t v) { put(k, v); }
+  int32_t getInt(const char* k, int32_t d) { return get(k, d); }        void putInt(const char* k, int32_t v) { put(k, v); }
   uint16_t getUShort(const char* k, uint16_t d) { return get(k, d); }    void putUShort(const char* k, uint16_t v) { put(k, v); }
   String getString(const char* k, const char* d) { auto it = m().find(k); return it == m().end() ? String(d) : String(std::string(it->second.begin(), it->second.end()).c_str()); }
   void putString(const char* k, const String& v) { m()[k] = std::vector<uint8_t>(v.c_str(), v.c_str() + v.length()); }

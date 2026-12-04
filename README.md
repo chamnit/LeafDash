@@ -152,6 +152,8 @@ The OLED build has the LEAF, TRIP, BATTERY, CELLS (text) and LINK pages, follows
 
 ## The Bluetooth dongle
 
+**How it connects fast.** After the first connection LeafDash remembers the dongle's address, address type and serial service. At power-on it connects straight to it (no 3 s search first), asks only for that service, and uses a quick warm start (`ATWS`) instead of a full reset (`ATZ`, up to 3 s). It also asks for a shorter Bluetooth connection interval, which speeds up every exchange with the dongle. If any of that fails, it falls back: a search after two direct tries, and a full reset if the quick start doesn't work. The connection log shows which path it took.
+
 **Nothing to set up before flashing.** BLE OBD dongles don't use a pairing PIN. On first use LeafDash looks for anything that looks like an OBD dongle (by name, or by the Bluetooth serial service these dongles advertise), connects, and **remembers that dongle**. After that it only connects to that one, so it never grabs someone else's dongle in a parking lot.
 
 **Choosing a different dongle** (new dongle, or it picked the wrong device):
@@ -319,7 +321,7 @@ The board has no battery-backed clock, so it gets the time from:
    - CrowPanel: wire it to the 4-pin header marked GND / 3V3 / IO41 / IO40: GND→GND, VCC→3V3, **SDA→IO41, SCL→IO40**.
    - OLED build: put it on the same SDA/SCL pins as the OLED (GPIO 21/22).
    - It's detected automatically. Many cheap DS3231 boards try to charge their coin cell: fit a rechargeable LIR2032, or remove the charging diode/resistor if you use a CR2032.
-3. **Home Wi-Fi (internet time).** At power-on LeafDash tries home Wi-Fi for 8 s, so trips that start at home get the date.
+3. **Home Wi-Fi (internet time).** Once the dongle is connected (a few seconds after power-on), LeafDash joins home Wi-Fi if it's in range and gets the time. Trips that started before that get their date filled in. After the first join it remembers the access point and channel and goes straight to them, skipping the scan.
 4. **Your phone's browser.** Opening the LeafDash web page sets the clock if nothing better has.
 
 Without a clock module, a trip that starts away from home is dated once the clock gets set while the board stays powered.
@@ -414,7 +416,7 @@ Most people never need these. Settings marked "default" can also be changed on t
 - **Slow start (car takes a while to wake up):** LeafDash now recovers by itself instead of needing a power cycle:
   - Dongle not found after about 30 searches, or 3 failed connects: Bluetooth is restarted from scratch.
   - Dongle connected but the car silent for about a minute: the dongle is set up again (every minute for 10 minutes, then every 10 minutes).
-  - Wi-Fi and Bluetooth take turns on the shared radio: no dongle search while a Wi-Fi join is in progress, and a network that isn't in range is given up after its quick scan (a few seconds) instead of a 15-20 s join attempt.
+  - Wi-Fi and Bluetooth take turns on the shared radio. Bluetooth goes first: no Wi-Fi attempt starts while the dongle is being connected, or in the first 20 s after power-on while LeafDash looks for it. After that, no dongle search starts while a Wi-Fi join is in progress, and a network that isn't in range is given up after its quick scan (a few seconds) instead of a 15-20 s join attempt.
 - **Power-on screen says "Dongle not found":** check the dongle is plugged in. A BLE dongle takes one connection at a time and hides while connected, so if Leaf Spy (or another app) is open and connected to it, LeafDash can't see it. Having used Leaf Spy before is fine; only a live connection gets in the way. If you replaced the dongle, choose the new one with OK, or choose "Automatic".
 - **"Loading data..." doesn't go away:** the battery controller isn't answering. This is normal for a few seconds after power-on; if it stays, the car may be in accessory mode (power pressed without the brake).
 - **`ELM init failed`:** set `DEBUG_RAW 1` and look at which AT command the dongle rejected.

@@ -185,8 +185,28 @@ static bool isStdService(const NimBLEUUID& u) {
 
 // Find a service with one notify characteristic and one write characteristic.
 // Known UART-style services (FFF0, FFE0, 18F0) are tried first, then any other.
+// The dongle's service, if we learned it on an earlier connection: one
+// targeted lookup instead of discovering every service and characteristic.
+static bool tryService(NimBLERemoteService* s) {
+  if (!s) return false;
+  NimBLERemoteCharacteristic *n = nullptr, *w = nullptr;
+  for (NimBLERemoteCharacteristic* c : s->getCharacteristics(true)) {
+    if (!n && (c->canNotify() || c->canIndicate())) n = c;
+    if (!w && (c->canWrite() || c->canWriteNoResponse())) w = c;
+  }
+  if (!n || !w) return false;
+  chrRx = n; chrTx = w;
+  return true;
+}
+static String usedSvc;                                   // the service this connection uses (to remember it)
+
 static bool findUartChars() {
   chrTx = chrRx = nullptr;
+  if (settings.dongleSvc.length() && settings.dongleMac.equalsIgnoreCase(dongleAddr) &&
+      tryService(client->getService(NimBLEUUID(std::string(settings.dongleSvc.c_str()))))) {
+    usedSvc = settings.dongleSvc;
+    return chrRx->subscribe(chrRx->canNotify(), onNotify);
+  }
   const std::vector<NimBLERemoteService*>& svcs = client->getServices(true);
   for (int pass = 0; pass < 2 && !chrTx; pass++) {
     for (NimBLERemoteService* s : svcs) {
@@ -200,6 +220,7 @@ static bool findUartChars() {
       }
       if (n && w) {
         chrRx = n; chrTx = w;
+        usedSvc = u.toString().c_str();
         Serial.printf("[ble] service %s  rx %s  tx %s\n", u.toString().c_str(),
                       n->getUUID().toString().c_str(), w->getUUID().toString().c_str());
         break;
@@ -219,10 +240,14 @@ static void dropConnection() {
   chrTx = chrRx = nullptr;
 }
 
-static bool connectDongle() {
+static bool connectDongle(uint32_t timeoutMs) {
   dropConnection();
   client = NimBLEDevice::createClient();
-  client->setConnectTimeout(8000);       // the dongle can be slow while the car wakes up
+  client->setConnectTimeout(timeoutMs);
+  // Ask for a short connection interval (15-30 ms, from the usual 30-50):
+  // every command to the dongle is a write and a reply, so this roughly
+  // halves the wait on each. Timeout 4 s.
+  client->setConnectionParams(12, 24, 0, 400);
   if (!client->connect(targetAddr)) { lastError = "connect failed"; return false; }
   if (!findUartChars()) { lastError = "no UART service"; return false; }
   return true;
@@ -311,10 +336,14 @@ static bool elmOk(const char* cmd, uint32_t timeoutMs = 1000) {
 // - Flow control: the ELM's default would answer to 0x7BB - 8 = 0x7B3, but the
 //   LBC wants it on 0x79B. So set a custom flow-control frame: 30 00 00
 //   (clear to send, no block limit, no gap).
-static bool elmInit() {
+static bool elmInit(bool fullReset) {
   String r;
-  elmCommand("ATZ", r, 2500);    // reset; reply content varies by clone
-  delay(300);
+  // Warm start (ATWS) is a quick reset without the power-on self test: a
+  // fraction of a second instead of up to 2.8 s for ATZ. Every setting we
+  // rely on is set below anyway. If setup then fails, the caller retries
+  // with the full ATZ reset.
+  if (fullReset) { elmCommand("ATZ", r, 2500); delay(300); }
+  else elmCommand("ATWS", r, 1500);
   bool ok = true;
   ok &= elmOk("ATE0");           // echo off
   elmOk("ATL0");                 // linefeeds off (not critical)
@@ -924,6 +953,7 @@ static void background() {
 
 // Called by the UI or web page to choose a different dongle ("" = automatic).
 void chooseDongle(const String& addr, const String& name) {
+  if (!addr.equalsIgnoreCase(settings.dongleMac)) { settings.dongleType = 0; settings.dongleSvc = ""; }   // learned on the first connection
   settings.dongleMac = addr;
   settings.dongleName = addr.length() ? name : String("");
   settingsSave();
@@ -975,6 +1005,14 @@ void loop() {
   static uint32_t lastG1 = 0, lastG2 = 0, lastG4 = 0, lastG61 = 0, runSince = 0, lastReinit = 0;
   static uint16_t misses = 0;        // dongle searches / connects in a row that didn't work
   static bool carAnswering = false;
+  static uint8_t directFails = 0;    // connects straight to the saved dongle that didn't work (then scan)
+  static bool directTry = false;     // this connect is one of those
+
+  // Bluetooth first: no new Wi-Fi attempts while connecting to the dongle,
+  // or in the first 20 s after power-on while looking for it. Wi-Fi and
+  // Bluetooth share the radio, and you're usually about to drive off.
+  netHoldForBluetooth(linkState == LINK_CONNECT || linkState == LINK_INIT ||
+                      (linkState == LINK_SCAN && !pickerActive && millis() < 20000));
 
   // Picker open or dongle changed: drop any connection and go back to scanning.
   if ((pickerActive || dongleChanged) && !tripLive.active) {
@@ -1011,6 +1049,17 @@ void loop() {
         lastScanEnd = 0;
         Serial.println("[ble] back on");
       }
+      // Saved dongle: connect straight to it, no 3 s search first. Bluetooth
+      // connects as soon as the dongle advertises. Two tries, then search
+      // (which also picks up a changed address type).
+      if (settings.dongleMac.length() && !pickerActive && directFails < 2) {
+        targetAddr = NimBLEAddress(std::string(settings.dongleMac.c_str()), settings.dongleType);
+        dongleAddr = settings.dongleMac;
+        dongleName = settings.dongleName.length() ? settings.dongleName : settings.dongleMac;
+        directTry = true;
+        linkState = LINK_CONNECT;
+        break;
+      }
       // Joining a network right now (a few seconds): let it finish, the radio is busy.
       if (netJoining() && !pickerActive) { delay(10); break; }
       // Connected to Wi-Fi: search every 15 s so web pages stay quick. Otherwise every second.
@@ -1030,16 +1079,25 @@ void loop() {
     }
 
     case LINK_CONNECT:
-      if (connectDongle()) { lastError = ""; linkState = LINK_INIT; evlog("Bluetooth: connected"); }
-      else {
+      if (connectDongle(directTry ? 5000 : 8000)) { lastError = ""; linkState = LINK_INIT; evlog("Bluetooth: connected"); }
+      else if (directTry) {
+        directTry = false;
+        if (directFails < 255) directFails++;
+        evlog("Bluetooth: saved dongle didn't answer (%s), searching", lastError.c_str());
+        dropConnection(); linkState = LINK_SCAN;     // search right away
+      } else {
         evlog("Bluetooth: %s", lastError.c_str());
         dropConnection(); delay(1000); linkState = LINK_SCAN;
         if (++misses % 3 == 0) resetBluetooth("couldn't connect 3 times");
       }
       break;
 
-    case LINK_INIT:
-      if (elmInit()) {
+    case LINK_INIT: {
+      bool ready = elmInit(false);                  // quick warm start
+      if (!ready) { evlog("dongle: quick setup didn't work, full reset"); ready = elmInit(true); }
+      directTry = false;
+      if (ready) {
+        directFails = 0;
         evlog("dongle ready, asking the car");
         misses = 0; carAnswering = false; lastReinit = millis();
         lastError = ""; failsInRow = 0;
@@ -1059,12 +1117,21 @@ void loop() {
           settingsSave();
           Serial.printf("[ble] remembered dongle %s '%s'\n", dongleAddr.c_str(), dongleName.c_str());
         }
+        // Remember how to reach it next time without searching: its address
+        // type and its serial service.
+        if (settings.dongleMac.equalsIgnoreCase(dongleAddr) &&
+            (settings.dongleType != targetAddr.getType() || settings.dongleSvc != usedSvc)) {
+          settings.dongleType = targetAddr.getType();
+          settings.dongleSvc = usedSvc;
+          settingsSave();
+        }
       } else {
         evlog("dongle didn't answer setup commands");
         dropConnection(); delay(1000); linkState = LINK_SCAN;
         if (++misses % 3 == 0) resetBluetooth("dongle setup failed 3 times");
       }
       break;
+    }
 
     case LINK_RUN: {
       if (!client || !client->isConnected()) {
@@ -1098,7 +1165,7 @@ void loop() {
           if (failsInRow >= 12 && now - lastReinit > (now - runSince < 600000UL ? 60000UL : 600000UL)) {
             lastReinit = now;
             evlog("still no answer: setting the dongle up again");
-            if (!elmInit()) { evlog("dongle didn't answer: reconnecting"); dropConnection(); linkState = LINK_SCAN; break; }
+            if (!elmInit(true)) { evlog("dongle didn't answer: reconnecting"); dropConnection(); linkState = LINK_SCAN; break; }
           }
         }
       } else if (tripWantsOdometer() && failsInRow < 3) {

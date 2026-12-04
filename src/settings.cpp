@@ -17,6 +17,8 @@ void settingsLoad() {
   settings.hsPass    = p.getString("hpass", "");
   settings.dongleMac = p.getString("mac", DONGLE_MAC);
   settings.dongleName = p.getString("mname", "");
+  settings.dongleType = p.getUChar("mtype", 0);
+  settings.dongleSvc = p.getString("msvc", "");
   settings.newPackAh = p.getFloat("ah", NEW_PACK_AH);
   settings.speedK = p.getFloat("spdk", 0);
   settings.tempF     = p.getBool("tempF", TEMP_FAHRENHEIT);
@@ -83,6 +85,8 @@ void settingsSave() {
   p.putString("hpass", settings.hsPass);
   p.putString("mac", settings.dongleMac);
   p.putString("mname", settings.dongleName);
+  p.putUChar("mtype", settings.dongleType);
+  p.putString("msvc", settings.dongleSvc);
   p.putFloat("ah", settings.newPackAh);
   p.putFloat("spdk", settings.speedK);
   p.putBool("tempF", settings.tempF);

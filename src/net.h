@@ -30,5 +30,6 @@ String netHostName();          // web address name: http://<this>.local
 bool netPageInUse();           // a web page was used in the last 30 s
 bool netJoining();             // busy scanning for / joining a network (radio busy)
 void netCarOn();               // the car just started answering: look for the hotspot again
-void netRetry();               // MENU -> Wi-Fi connection: try home Wi-Fi / hotspot again now
+void netRetry();
+void netHoldForBluetooth(bool hold);   // true: start no new Wi-Fi attempt (the dongle is being connected)               // MENU -> Wi-Fi connection: try home Wi-Fi / hotspot again now
 String netShortText();   // one line for the screen: IP, network name or "off"

@@ -17,6 +17,8 @@ struct Settings {
   String hsPass;        // phone hotspot password
   String dongleMac;     // "" = auto-find (the first dongle that works is then remembered)
   String dongleName;    // for display only
+  uint8_t dongleType;   // its Bluetooth address type (0 public, 1 random): needed to connect without a scan
+  String dongleSvc;     // its serial service UUID, learned on the first connection ("" = look it up)
   float speedK;         // wheel-speed calibration learned from the odometer (metres per raw unit per ms), 0 = not yet
   float newPackAh;      // capacity of a new pack, for the SOH estimate
   bool tempF;           // show °F

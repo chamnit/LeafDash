@@ -375,7 +375,10 @@ static void handleSave() {
   String tz = server.arg("tz"); tz.trim();
   if (tz.length() && tz.length() < 64) settings.tz = tz;
   String mac = server.arg("mac"); mac.trim(); mac.toLowerCase();
-  if (!mac.equalsIgnoreCase(settings.dongleMac)) settings.dongleName = mac.length() ? server.arg("mname") : String("");
+  if (!mac.equalsIgnoreCase(settings.dongleMac)) {
+    settings.dongleName = mac.length() ? server.arg("mname") : String("");
+    settings.dongleType = 0; settings.dongleSvc = "";    // learned again on the first connection
+  }
   settings.dongleMac = mac;
   settingsSave();
   String page = FPSTR(SAVED_HTML);                 // show the (possibly new) web address
@@ -493,9 +496,23 @@ static const char* targetName(StaTarget t) { return t == STA_HOME ? "home Wi-Fi"
 // up in scans unless the phone's Personal Hotspot page is open, but it still
 // answers a device that asks for it by name.
 static String hsExact;
+// Home Wi-Fi's channel and access point as last joined: joining with them
+// skips the scan (a couple of seconds) and goes straight to that radio.
+static uint8_t homeBssid[6];
+static int32_t homeCh = 0;                      // 0 = not known
 static void hsExactLoad() {
   Preferences p; p.begin("leafdash", true);
   if (p.getString("hsFor", "") == settings.hsSsid) hsExact = p.getString("hsName", "");   // only for the hotspot set now
+  if (p.getString("hFor", "") == settings.ssid && p.getBytes("hBss", homeBssid, 6) == 6) homeCh = p.getInt("hCh", 0);
+  p.end();
+}
+static void homeSave() {
+  const uint8_t* b = WiFi.BSSID();
+  const int32_t ch = WiFi.channel();
+  if (!b || ch <= 0 || (ch == homeCh && !memcmp(b, homeBssid, 6))) return;
+  memcpy(homeBssid, b, 6); homeCh = ch;
+  Preferences p; p.begin("leafdash", false);
+  p.putBytes("hBss", homeBssid, 6); p.putInt("hCh", homeCh); p.putString("hFor", settings.ssid);
   p.end();
 }
 static void hsExactSave(const String& name) {
@@ -521,6 +538,14 @@ static void startSta(StaTarget t) {
   staTarget = t;
   staStartMs = lastStaAttempt = millis();
   staTrying = true;
+  if (t == STA_HOME && homeCh > 0 && staFails == 0 && notSeen[STA_HOME] == 0) {
+    // Joined before, and nothing has failed since: straight to the same access
+    // point and channel, no scan. Any failure goes back to scanning first,
+    // which also tells quickly when we're away from home.
+    staScanning = false; staBlind = false;
+    WiFi.begin(settings.ssid.c_str(), settings.pass.c_str(), homeCh, homeBssid);
+    return;
+  }
   if (t == STA_HOTSPOT && hsExact.length() && staFails % 3 != 2) {
     // Joined this hotspot before: ask for it by name right away (no scan).
     // Every third try after failures scans instead, in case the phone was
@@ -591,6 +616,7 @@ static void scanDone(int n, uint32_t now) {
 static void onStaConnected() {
   staTrying = false;
   if (staTarget == STA_HOTSPOT) { const String n = WiFi.SSID(); if (n.length()) hsExactSave(n); }
+  if (staTarget == STA_HOME) homeSave();
   netStatus.staOn = true;
   netStatus.onHotspot = staTarget == STA_HOTSPOT;
   netStatus.ip = WiFi.localIP().toString();
@@ -684,6 +710,9 @@ bool netSetupMode() { return setupMode; }
 bool netJoining() { return staTrying; }
 void netCarOn() { hotspotUntil = millis() + HOTSPOT_CAR_MS; }
 
+static bool btHold = false;
+void netHoldForBluetooth(bool hold) { btHold = hold; }
+
 void netRetry() {
   if (setupMode || netStatus.staOn) return;
   const uint32_t now = millis();
@@ -716,24 +745,11 @@ void netBegin(bool forceSetup) {
     WiFi.setSleep(false);          // Bluetooth is off in setup mode: full-speed Wi-Fi
     return;
   }
-  if (!haveHome()) return;     // hotspot / own network are handled by netService()
-  evlog("Wi-Fi: looking for home Wi-Fi");
-  // Try home Wi-Fi once at power-on, mainly to get the date before driving off.
-  // (scan, then join: serviceSta() runs both steps). Up to ~15 s.
-  startSta(STA_HOME);
-  const uint32_t t0 = millis();
-  while (millis() - t0 < 15000 && staTrying) {
-    serviceSta(millis()); uiService(); delay(50);
-    if (staBlind) break;     // not in the scan (away from home): don't hold up the drive; retried when parked
-  }
-  if (netStatus.staOn) {
-    const uint32_t t1 = millis();
-    while (millis() - t1 < 4000 && !clockValid()) { uiService(); delay(50); }
-  } else {
-    if (staTrying) { lastFailed = STA_HOME; if (staFails < 255) staFails++; }
-    allOff();
-    lastStaAttempt = millis();
-  }
+  // Nothing else here: Bluetooth starts first, and Wi-Fi joins once the
+  // dongle is connected (netService(), see netHoldForBluetooth()). Joining
+  // home Wi-Fi here used to hold up the dongle by up to 19 s when the car was
+  // in range of home. Trips started before the clock is set get their date
+  // filled in once it is.
 }
 
 void netService(bool carActive) {
@@ -761,7 +777,7 @@ void netService(bool carActive) {
   if (carActive) {
     if (hotspotWindow) {
       if (netStatus.apOn || ((staTrying || netStatus.staOn) && staTarget != STA_HOTSPOT)) allOff();
-      if (!netStatus.staOn && !staTrying && now - lastStaAttempt > HOTSPOT_RETRY_MOVING_MS) startSta(STA_HOTSPOT);
+      if (!btHold && !netStatus.staOn && !staTrying && now - lastStaAttempt > HOTSPOT_RETRY_MOVING_MS) startSta(STA_HOTSPOT);
       serviceSta(now);
       if (serverOn) server.handleClient();
       return;
@@ -776,7 +792,7 @@ void netService(bool carActive) {
   if (settings.ownNet) startAp();
   if (haveHome() || haveHotspot()) {
     const uint32_t retry = quickRetry ? 3000UL : hotspotWindow ? HOTSPOT_RETRY_MS : staFails < 4 ? 20000UL : STA_RETRY_MS;
-    if (!netStatus.staOn && !staTrying && now - lastStaAttempt > retry) {
+    if (!btHold && !netStatus.staOn && !staTrying && now - lastStaAttempt > retry) {
       // Home first; the hotspot if there's no home Wi-Fi or home just failed.
       // Away from home while looking for the hotspot: mostly the hotspot,
       // home only every 4th try.
