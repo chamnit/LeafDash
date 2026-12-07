@@ -845,6 +845,14 @@ static bool decodeGroup1(const uint8_t* p, size_t len) {
   if (leaf.gen != gen) { leaf.gen = gen; Serial.printf("[lbc] car: %s\n", genName(gen)); }
   int32_t iraw = (int32_t)(((uint32_t)p[2] << 24) | ((uint32_t)p[3] << 16) | ((uint32_t)p[4] << 8) | p[5]);
   leaf.currentA = CURRENT_SIGN * (iraw / 1024.0f);
+  // The reply carries a second current value 6 bytes on (py-nissan-leaf-obd-ble:
+  // "hv_battery_current_2", same scale). Which of the two matches the
+  // battery's own SOC count isn't documented: both are added up per trip and
+  // compared in the connection log (trip.cpp).
+  if (len >= 12) {
+    const int32_t i2 = (int32_t)(((uint32_t)p[8] << 24) | ((uint32_t)p[9] << 16) | ((uint32_t)p[10] << 8) | p[11]);
+    leaf.current2A = CURRENT_SIGN * (i2 / 1024.0f);
+  }
   uint16_t v12 = u16(p, 22);
   if (v12 > 6000 && v12 < 20000) leaf.v12 = v12 / 1000.0f;
   if (gen == GEN_ZE1) {

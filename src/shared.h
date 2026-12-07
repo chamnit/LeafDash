@@ -9,6 +9,7 @@ struct LeafData {
   // Group 0x01
   bool g1 = false; uint32_t g1At = 0;
   float socPct = 0, hxPct = 0, ah = 0, sohPct = 0, currentA = 0, v12 = 0;
+  float current2A = 0;             // the reply's second current value (p[8..11]); compared with the first, see trip.cpp
   uint8_t g1Len = 0;               // ISO-TP length seen, for the info page
   // Group 0x02
   bool g2 = false; uint32_t g2At = 0;

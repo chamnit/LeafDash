@@ -26,6 +26,10 @@ static bool accSeen = false;
 static uint32_t coveredMs = 0, driveMs = 0, lastG2Seen = 0;
 
 static const uint32_t GAP_BRIDGE_MS = 30000;
+// Check on the current reading: charge (Ah) through the pack by each of the
+// reply's two current values, and energy by the second, to compare with the
+// battery's own SOC drop. Logged at Park and at the end of a trip.
+static double ah1 = 0, ah2 = 0, wh2 = 0;
 static uint32_t stopSince = 0;         // in Drive but not moving (a light, a drive-thru), since
 static bool stopSaved = true;          // saved during this stop already
 
@@ -161,6 +165,18 @@ static bool distanceEstimate(uint32_t& startM, uint32_t& endM) {
 }
 
 static void tripDistanceUpdate();
+
+// Connection-log line comparing the two current values with the battery's
+// own count: SOC drop x capacity (Ah). Whichever current matches the SOC is
+// the right one (or tells us the scale): once a few drives agree, the energy
+// can be corrected for good. Only after 2% SOC, so the SOC's own 0.01% steps
+// and its drift don't swamp it.
+static void logCurrentCheck() {
+  const float socAh = (tripLive.socStart - leaf.socPct) / 100.0f * leaf.ah;
+  if (socAh < 0.02f * leaf.ah || leaf.ah <= 0) return;
+  evlog("trip %u check: %.2f Ah by current 1, %.2f by current 2, %.2f by SOC; %.2f vs %.2f kWh net",
+        (unsigned)rec.id, ah1, ah2, socAh, (tripLive.whUsed - tripLive.whIn) / 1000.0f, wh2 / 1000.0f);
+}
 
 // Per-step efficiency ring buffer (see tripSegments()).
 // One bar per quarter of the display unit (0.25 mi or 0.25 km), from the
@@ -357,6 +373,7 @@ static void start() {
   prevKM = ODO_NONE; kSum = kSqSum = 0; kN = 0;
   wasMoving = parkSavePending = false;
   stopSince = 0; stopSaved = true;
+  ah1 = ah2 = wh2 = 0;
   lastAccSeen = leaf.accAt; lastOutsideSeen = leaf.outsideAt;
   climateWh = auxWh = 0; accSeen = false;
   coveredMs = driveMs = 0; lastG2Seen = leaf.g2At;
@@ -493,6 +510,9 @@ void tripUpdate() {
       const float hours = gap / 3600000.0f;
       if (kw > 0) tripLive.whUsed += kw * 1000 * hours;
       else        tripLive.whIn   += -kw * 1000 * hours;
+      ah1 += leaf.currentA * hours;
+      ah2 += leaf.current2A * hours;
+      wh2 += packVolts() * leaf.current2A * hours;
       coveredMs += gap;                            // energy counted for this stretch
       if (tripLive.moving) driveMs += gap;
       if (rolling(kw, now)) rollMs += gap;
@@ -669,6 +689,7 @@ void tripOdometer(bool ok, uint32_t odo, uint8_t units) {
     tripLive.savedInPark = true;       // now the screen may say "saved"
     evlog("trip %u: saved at Park (%.1f km, %.2f kWh net)", (unsigned)rec.id,
           tripLive.distanceKnown ? tripLive.distanceM / 1000.0f : 0.0f, (tripLive.whUsed - tripLive.whIn) / 1000.0f);
+    logCurrentCheck();
   }
 }
 

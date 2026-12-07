@@ -807,7 +807,12 @@ void netService(bool carActive) {
   // (MENU -> Setup network) is the other, explicit, way to get it.
   if (settings.ownNet) startAp();
   if (haveHome() || haveHotspot()) {
-    const uint32_t retry = quickRetry ? 3000UL : hotspotWindow ? HOTSPOT_RETRY_MS : staFails < 4 ? 20000UL : STA_RETRY_MS;
+    // One network just failed and the other one is set up: try the other one
+    // in 3 s instead of waiting the usual 20 s (weak home Wi-Fi in the
+    // driveway: straight on to the phone hotspot). Failures alternate
+    // between the two, so after both have failed, the usual wait applies.
+    const bool tryOther = haveHome() && haveHotspot() && lastFailed != STA_NONE && staFails % 2 == 1;
+    const uint32_t retry = quickRetry || tryOther ? 3000UL : hotspotWindow ? HOTSPOT_RETRY_MS : staFails < 4 ? 20000UL : STA_RETRY_MS;
     if (!btHold && !netStatus.staOn && !staTrying && now - lastStaAttempt > retry) {
       // Home first; the hotspot if there's no home Wi-Fi or home just failed.
       // Away from home while looking for the hotspot: mostly the hotspot,

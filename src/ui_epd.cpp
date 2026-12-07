@@ -470,6 +470,14 @@ static void drawNoData(const char* title) {
   centered(&FreeSans9pt7b, 92, noDataReason());
 }
 
+// "3.8 (3.6)" -> "3.8": the second figure goes first when space is short.
+static bool dropParens(String& v) {
+  const int i = v.indexOf(" (");
+  if (i < 0) return false;
+  v = v.substring(0, i);
+  return true;
+}
+
 static void drawMain() {
   if (!fresh(leaf.g1, leaf.g1At)) { drawNoData("LEAF"); return; }
   header("LEAF");
@@ -484,6 +492,7 @@ static void drawMain() {
     if (textWidth(vf, v) + 4 + textWidth(uf, u) > 142) vf = &FreeSansBold18pt7b;
     if (textWidth(vf, v) + 4 + textWidth(uf, u) > 142) { u = unit; uf = &FreeSansBold12pt7b; }   // "mV" instead of "mV low cell"
     if (textWidth(vf, v) + 4 + textWidth(uf, u) > 142) u = "";
+    if (textWidth(vf, v) > 142) dropParens(v);
     text(vf, 2, 66, v);
     text(uf, 4 + textWidth(vf, v), 66, u);
   }
@@ -491,6 +500,7 @@ static void drawMain() {
   metricValue(settings.slots[SLOT_SMALL], v, unit, suffix);
   if (settings.slots[SLOT_SMALL] != M_BLANK) {
     // Fit left of the divider: full label, else the short unit, else none.
+    if (3 + textWidth(&FreeSansBold12pt7b, v) > 142) dropParens(v);
     const int vw = 3 + textWidth(&FreeSansBold12pt7b, v);
     String sfx = suffix;
     if (vw + textWidth(&FreeSans9pt7b, sfx) > 142) sfx = " " + unit;
@@ -508,6 +518,7 @@ static void drawMain() {
     // Fit label + value in the column: with the unit if it fits ("92.9%",
     // "16mV"), else without it, else without decimals ("372.6" -> "373").
     const int room = (W - 2) - 152 - textWidth(&FreeSans9pt7b, metricShort(id)) - 5;
+    if (ok && textWidth(&FreeSansBold9pt7b, v) > room) dropParens(v);   // "3.8 (3.6)" -> "3.8" if it doesn't fit
     if (ok && unit.length() && textWidth(&FreeSansBold9pt7b, v + unit) <= room) v += unit;
     else if (ok && textWidth(&FreeSansBold9pt7b, v) > room && v.indexOf('.') >= 0) v = String((int)lroundf(v.toFloat()));
     row(ys[r], 152, W - 2, metricShort(id), v);
