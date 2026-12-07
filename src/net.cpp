@@ -727,6 +727,11 @@ void netCarOn() { hotspotUntil = millis() + HOTSPOT_CAR_MS; }
 // Starts held: netService() runs once before loop() first sets this, and a
 // join started then fought the first dongle connection (and timed out).
 static bool btHold = true;
+
+// Time for the next Wi-Fi attempt? Before the first attempt of this
+// power-on, at once: measured from power-on (lastStaAttempt 0), the hotspot
+// was first tried only 30 s in (0:31 in the logs), and parked 20 s in.
+static bool staDue(uint32_t now, uint32_t every) { return lastStaAttempt == 0 || now - lastStaAttempt > every; }
 void netHoldForBluetooth(bool hold) { btHold = hold; }
 
 void netRetry() {
@@ -793,7 +798,7 @@ void netService(bool carActive) {
   if (carActive) {
     if (hotspotWindow) {
       if (netStatus.apOn || ((staTrying || netStatus.staOn) && staTarget != STA_HOTSPOT)) allOff();
-      if (!btHold && !netStatus.staOn && !staTrying && now - lastStaAttempt > HOTSPOT_RETRY_MOVING_MS) startSta(STA_HOTSPOT);
+      if (!btHold && !netStatus.staOn && !staTrying && staDue(now, HOTSPOT_RETRY_MOVING_MS)) startSta(STA_HOTSPOT);
       serviceSta(now);
       if (serverOn) server.handleClient();
       return;
@@ -813,7 +818,7 @@ void netService(bool carActive) {
     // between the two, so after both have failed, the usual wait applies.
     const bool tryOther = haveHome() && haveHotspot() && lastFailed != STA_NONE && staFails % 2 == 1;
     const uint32_t retry = quickRetry || tryOther ? 3000UL : hotspotWindow ? HOTSPOT_RETRY_MS : staFails < 4 ? 20000UL : STA_RETRY_MS;
-    if (!btHold && !netStatus.staOn && !staTrying && now - lastStaAttempt > retry) {
+    if (!btHold && !netStatus.staOn && !staTrying && staDue(now, retry)) {
       // Home first; the hotspot if there's no home Wi-Fi or home just failed.
       // Away from home while looking for the hotspot: mostly the hotspot,
       // home only every 4th try.

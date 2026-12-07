@@ -733,7 +733,8 @@ static void readSpeed() {
 static uint8_t odoUnits = 0;    // car's odometer units, read once per connection
 static uint8_t unitsFails = 0;  // 0x355 missed this many times: after 3, use the saved units (saves 1.5 s per read)
 static uint8_t odoCatchFails = 0;   // 0x5C5 missed this many times in a row
-static int8_t clusterKm = 0;    // source 1: 0 = not checked yet, 1 = in use, -1 = not usable this connection
+static int8_t clusterKm = 0;
+static uint8_t clusterMismatch = 0;   // checks this connection where the cluster's km didn't match: given up after 3    // source 1: 0 = not checked yet, 1 = in use, -1 = not usable this connection
 static uint8_t clusterKmFails = 0;
 
 static bool readClusterKm(uint32_t& km) {
@@ -793,8 +794,21 @@ static void readOdometer() {
         uint32_t odo;
         if (readOdoMarket(odo)) {
           const double kmOther = units == ODO_MI ? odo * 1.609344 : odo;
-          clusterKm = fabs(kmOther - km) <= 3.0 ? 1 : -1;
-          evlog(clusterKm > 0 ? "odometer: using the cluster's km reading (%u km)" : "odometer: cluster's 21 19 doesn't match (%u km), not used", (unsigned)km);
+          if (fabs(kmOther - km) <= 3.0) {
+            clusterKm = 1;
+            evlog("odometer: using the cluster's km reading (%u km)", (unsigned)km);
+          } else {
+            // One bad reading on either side shouldn't cost the whole drive
+            // the finer km odometer: check again on the next reads, give up
+            // after 3 mismatches. This reading uses the car's own odometer.
+            if (++clusterMismatch >= 3) {
+              clusterKm = -1;
+              evlog("odometer: cluster's km (%u) doesn't match the car's (%u %s) 3 times, not used",
+                    (unsigned)km, (unsigned)odo, units == ODO_MI ? "mi" : "km");
+            }
+            tripOdometer(true, odo, units);
+            return;
+          }
         } else {
           tripOdometer(false, 0, units);           // can't check yet: try again next time
           return;
@@ -1111,7 +1125,7 @@ void loop() {
         lastError = ""; failsInRow = 0;
         lastG1 = lastG2 = lastG4 = lastG61 = 0;
         runSince = millis();
-        odoUnits = 0; unitsFails = 0; odoCatchFails = 0; clusterKm = 0; clusterKmFails = 0;
+        odoUnits = 0; unitsFails = 0; odoCatchFails = 0; clusterKm = 0; clusterKmFails = 0; clusterMismatch = 0;
         gearCatchFails = 0; clusterTpmsFails = 0;
         countsRead = false; countsFails = accFails = outsideFails = 0;
         lastCountsMs = millis(); lastAccMs = lastOutsideMs = 0;

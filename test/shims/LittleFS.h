@@ -14,6 +14,7 @@ public:
   size_t print(const String& t){return write((const uint8_t*)t.c_str(),t.length());}
   size_t print(const char* t){return write((const uint8_t*)t,strlen(t));}
   String readString(){auto&v=g_fs.files[path]; std::string r(v.begin()+std::min(pos,v.size()),v.end()); pos=v.size(); return String(r);}
+  int available(){return (int)(size()-std::min(pos,size()));} int read(){uint8_t c; return read(&c,1)==1?c:-1;}
   void close(){}
   const char* name(){return nm.c_str();}
   File openNextFile(){File f; if(li<list.size()){f.valid=true; f.path=list[li]; f.nm=list[li].substr(list[li].rfind('/')+1); li++;} return f;}

@@ -37,10 +37,26 @@ static void flushRepeats() {
   repeats = 0;
 }
 
+// A power-on that logged next to nothing (a restart for flashing or reading
+// the flash over USB lasts about a second) isn't kept: it would push the
+// log of a real drive out of the four kept.
+static bool worthKeeping(const char* path) {
+  File f = LittleFS.open(path, "r");
+  if (!f) return false;
+  int lines = 0;
+  while (f.available() && lines < 3) if (f.read() == '\n') lines++;
+  f.close();
+  return lines >= 3;
+}
+
 void evlogBegin() {
-  if (LittleFS.exists(LOGS[EVLOG_KEEP - 1])) LittleFS.remove(LOGS[EVLOG_KEEP - 1]);
-  for (int i = EVLOG_KEEP - 1; i > 0; i--)
-    if (LittleFS.exists(LOGS[i - 1])) LittleFS.rename(LOGS[i - 1], LOGS[i]);
+  if (LittleFS.exists(CUR) && !worthKeeping(CUR)) {
+    LittleFS.remove(CUR);                 // start over in its place; the older logs stay where they are
+  } else {
+    if (LittleFS.exists(LOGS[EVLOG_KEEP - 1])) LittleFS.remove(LOGS[EVLOG_KEEP - 1]);
+    for (int i = EVLOG_KEEP - 1; i > 0; i--)
+      if (LittleFS.exists(LOGS[i - 1])) LittleFS.rename(LOGS[i - 1], LOGS[i]);
+  }
   ready = true;
   written = 0;
   full = false;
