@@ -120,7 +120,7 @@ static void migrate() {
       r.magic = TRIP_MAGIC;
       r.fw = 0; r.coveragePct = COVER_NONE; r.driveS = COUNT_NONE;
       r.cellLowMv = 0; r.cellLowNo = 0; r.packVStart10 = r.packVEnd10 = r.packVMin10 = 0;
-      memset(r.reserved, 0, sizeof r.reserved);
+      r.curK10k = 0; memset(r.reserved, 0, sizeof r.reserved);
       if (out.write((const uint8_t*)&r, sizeof r) != sizeof r) break;
       done++;
       continue;

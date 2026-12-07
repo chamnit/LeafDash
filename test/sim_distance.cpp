@@ -142,6 +142,24 @@ int main(){
     if(r.durationS<99) bad++;
     leaf.g1=false; for(int i=0;i<60;i++){ g_ms+=1000; failsInRow=5; tripUpdate(); } leaf.g1=true; failsInRow=0;
   }
+  puts("current correction from the SOC drop (reading 1/0.78 too high):");
+  { double to3,ti3; TripRec r; settings.curK=0; settings.calAhRead=settings.calAhSoc=0; leaf.ah=52.2f;
+    // 30 min at 15 kW read (true 0.78 of that), then Park: the SOC falls with the true current
+    auto drive=[&](){ return energyTrip(1810,[](int t,double& kw,bool&,bool&,bool& mv){
+        mv = t<1800; kw = mv ? 15 : 0.5;
+        const double trueA = 0.78*kw*1000/370;          // what really flows
+        leaf.socPct -= trueA/3600.0/52.2*100;            // the battery's own count follows it
+      },to3,ti3); };
+    leaf.socPct=80; r=drive();
+    const float k1=settings.curK;
+    printf("  after drive 1: learned x%.3f (true x0.780) %s\n", k1, fabs(k1-0.78)<0.02?"ok":"WRONG");
+    if(fabs(k1-0.78)>=0.02) bad++;
+    r=drive();
+    const double net=(double)r.whUsed-r.whIn, want=0.78*(to3-ti3);
+    printf("  drive 2: %.0f Wh net, true %.0f Wh (%+.1f%%), record says x%.4f %s\n", net, want, 100*(net-want)/want, r.curK10k/10000.0, fabs(net-want)<0.03*want?"ok":"WRONG");
+    if(fabs(net-want)>=0.03*want) bad++;
+    settings.curK=0; settings.calAhRead=settings.calAhSoc=0;
+  }
   puts("pack voltage sag (V = 380 - 0.1 x current), voltage read every 5 s:");
   { // stop-and-go: 10 s at 150 A, 10 s at 40 A, 5 s regen at -60 A, 5 s stopped at 5 A
     leaf.socPct=80; leaf.accAt=0; leaf.g1=leaf.g2=true; leaf.g1At=leaf.g2At=g_ms;

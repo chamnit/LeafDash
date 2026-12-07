@@ -177,7 +177,7 @@ bool metricValue(uint8_t id, String& value, String& unit, String& suffix) {
     case M_POWER:
       unit = "kW"; suffix = " kW";
       if (!g1 || !g2 || leaf.packV <= 0) return false;
-      value = String((int)lroundf(leaf.packV * leaf.currentA / 1000.0f)); return true;
+      value = String((int)lroundf(powerCalKw())); return true;
     case M_TRIPDIST:
       unit = distName(); suffix = String(" ") + distName() + " trip";
       if (!tripLive.active || !tripLive.distanceKnown) return false;

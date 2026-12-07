@@ -30,6 +30,16 @@ static const uint32_t GAP_BRIDGE_MS = 30000;
 // reply's two current values, and energy by the second, to compare with the
 // battery's own SOC drop. Logged at Park and at the end of a trip.
 static double ah1 = 0, ah2 = 0, wh2 = 0;
+// Current correction, learned from the battery's own count. The pack's SOC
+// drop x its capacity (Ah) is the charge the battery says left it; the
+// current reading added up over the same time should say the same. The
+// ratio of the two, gathered over drives until the SOC has dropped 10% of
+// the pack, becomes the correction (blended 70/30 with the previous one
+// after the first). Only the SOC drop and the current over the same stretch
+// count: stretches with the car off (where the SOC can drift) never do.
+static float calSocAt = -1;     // SOC where this trip's last contribution ended
+static double calAhAt = 0;      // ah1 there
+static const float CAL_MIN_SOC_SHARE = 0.10f;
 static uint32_t stopSince = 0;         // in Drive but not moving (a light, a drive-thru), since
 static bool stopSaved = true;          // saved during this stop already
 
@@ -171,11 +181,34 @@ static void tripDistanceUpdate();
 // the right one (or tells us the scale): once a few drives agree, the energy
 // can be corrected for good. Only after 2% SOC, so the SOC's own 0.01% steps
 // and its drift don't swamp it.
+static void calContribute() {
+  if (calSocAt < 0 || leaf.ah <= 0) return;
+  const float dSoc = calSocAt - leaf.socPct;            // % of the pack
+  const double dAh = ah1 - calAhAt;                     // by the raw current reading
+  const uint32_t tripMs = lastOnMs - tripLive.startMs;
+  const bool covered = tripMs && coveredMs >= tripMs * 0.9;   // readings didn't miss much
+  calSocAt = leaf.socPct; calAhAt = ah1;
+  if (!(dSoc > 0.2f && dAh > 0.2 && covered)) return;   // too small to tell, or charging
+  settings.calAhRead += (float)dAh;
+  settings.calAhSoc += dSoc / 100.0f * leaf.ah;
+  if (settings.calAhSoc >= CAL_MIN_SOC_SHARE * leaf.ah) {
+    const float k = std::max(0.5f, std::min(1.5f, settings.calAhSoc / settings.calAhRead));
+    const float old = settings.curK;
+    settings.curK = old > 0 ? 0.7f * old + 0.3f * k : k;
+    evlog("current correction x%.3f (this stretch x%.3f: %.1f Ah by SOC, %.1f Ah read; was x%.3f)",
+          settings.curK, k, settings.calAhSoc, settings.calAhRead, old > 0 ? old : 1.0f);
+    settings.calAhRead = settings.calAhSoc = 0;
+  }
+  settingsSave();
+}
+
 static void logCurrentCheck() {
   const float socAh = (tripLive.socStart - leaf.socPct) / 100.0f * leaf.ah;
   if (socAh < 0.02f * leaf.ah || leaf.ah <= 0) return;
-  evlog("trip %u check: %.2f Ah by current 1, %.2f by current 2, %.2f by SOC; %.2f vs %.2f kWh net",
-        (unsigned)rec.id, ah1, ah2, socAh, (tripLive.whUsed - tripLive.whIn) / 1000.0f, wh2 / 1000.0f);
+  const float k = settings.curK > 0 ? settings.curK : 1.0f;
+  evlog("trip %u check: %.2f Ah by current 1, %.2f by current 2, %.2f by SOC; %.2f kWh net (x%.3f), %.2f uncorrected, %.2f by SOC",
+        (unsigned)rec.id, ah1, ah2, socAh, (tripLive.whUsed - tripLive.whIn) / 1000.0f, k,
+        (tripLive.whUsed - tripLive.whIn) / 1000.0f / k, socAh * (rec.packVEnd10 ? rec.packVEnd10 / 10.0f : 370.0f) / 1000.0f);
 }
 
 // Per-step efficiency ring buffer (see tripSegments()).
@@ -271,7 +304,7 @@ float tripPackResistance() { return packR; }
 
 static float powerKw() {
   if (!packVoltsOk()) return 0;
-  return packVolts() * leaf.currentA / 1000.0f;   // + = out of pack
+  return packVolts() * currentCal() / 1000.0f;   // + = out of pack, with the learned current correction
 }
 
 static bool isBlip(const TripRec& r) {
@@ -289,6 +322,7 @@ static void fillEnd() {
   if (leaf.sohLbc > 0) rec.sohLbc100 = (uint16_t)lroundf(leaf.sohLbc * 100);
   { uint32_t a, b; if (distanceEstimate(a, b)) { rec.odoStartM = a; rec.odoEndM = b; } }
   rec.rollS = (uint16_t)std::min(65534.0f, rollMs / 1000.0f);
+  rec.curK10k = settings.curK > 0 ? (uint16_t)lroundf(settings.curK * 10000) : 0;
   rec.edgeKmh = (uint8_t)std::min(200L, lroundf(edgeSpeed * 3600));
   if (leaf.gids && millis() - leaf.gidsAt < 60000) {
     if (!rec.gidStart) rec.gidStart = leaf.gids;
@@ -374,6 +408,7 @@ static void start() {
   wasMoving = parkSavePending = false;
   stopSince = 0; stopSaved = true;
   ah1 = ah2 = wh2 = 0;
+  calSocAt = leaf.socPct; calAhAt = 0;
   lastAccSeen = leaf.accAt; lastOutsideSeen = leaf.outsideAt;
   climateWh = auxWh = 0; accSeen = false;
   coveredMs = driveMs = 0; lastG2Seen = leaf.g2At;
@@ -690,6 +725,7 @@ void tripOdometer(bool ok, uint32_t odo, uint8_t units) {
     evlog("trip %u: saved at Park (%.1f km, %.2f kWh net)", (unsigned)rec.id,
           tripLive.distanceKnown ? tripLive.distanceM / 1000.0f : 0.0f, (tripLive.whUsed - tripLive.whIn) / 1000.0f);
     logCurrentCheck();
+    calContribute();
   }
 }
 

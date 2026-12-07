@@ -353,7 +353,7 @@ static const uint32_t LIVE_MS = 5000;           // data older than this = "no da
 static bool dataLive() { return leaf.g1 && millis() - leaf.g1At < LIVE_MS && linkState == LINK_RUN; }
 
 static float liveKw() {
-  return (fresh(leaf.g2, leaf.g2At) && leaf.packV > 0) ? leaf.packV * leaf.currentA / 1000.0f : 0;
+  return (fresh(leaf.g2, leaf.g2At) && leaf.packV > 0) ? powerCalKw() : 0;
 }
 
 static void advanceBeat() {

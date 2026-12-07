@@ -190,6 +190,8 @@ function net(t){return (t.whU-t.whI)/1000}
 function eff(t){var m=distM(t),d=dist(t),k=net(t);return (m!==null&&m>=1000&&k>=0.1)?d/k:null}
 // Without heat/A/C and accessories: what moving the car took (needs their power readings).
 function deff(t){if(!(t.clim>=0&&t.aux>=0))return null;var m=distM(t),k=net(t)-(t.clim+t.aux)/1000;return (m!==null&&m>=1000&&k>=0.1)?dist(t)/k:null}
+// Energy by the battery's own count: SOC drop x capacity x average pack voltage. Compare with "Used (net)".
+function battKwh(t){if(!(t.soc0>0&&t.soc1>0&&t.ah>0))return null;var v=t.pv0&&t.pv1?(t.pv0+t.pv1)/2:370;return (t.soc0-t.soc1)/100*t.ah*v/1000}
 function drives(){return T.filter(function(t){return !(t.flags&2)})}
 function inPeriod(t){if(period==0)return true;return t.start&&t.start>Date.now()/1000-period*86400}
 function wavg(list){var d=0,k=0;list.forEach(function(t){var x=dist(t);if(x!==null&&net(t)>0.05){d+=x;k+=net(t)}});return k>0?d/k:null}
@@ -233,7 +235,7 @@ function showPack(){
   var t=S.time||{},src={NTP:'the internet',browser:'your phone or computer',RTC:'the clock chip'}[t.source]||t.source,st=S.store||{};
   $('info').textContent=(t.valid?'LeafDash clock: '+day(t.now)+' '+hm(t.now)+', set from '+src+'.':'LeafDash clock not set yet: connect it to Wi-Fi or a hotspot, or keep this page open for a moment.')+
     (st.totalKB?' Trip log: '+st.trips+' trips, '+Math.round(100*st.usedKB/st.totalKB)+'% full.':'');
-  if(S.diag)$('diag').textContent=(S.car?'Car: '+S.car.genName+(S.car.sohLbc>0?', battery SOH '+S.car.sohLbc.toFixed(2)+'%':'')+'\n':'')+
+  if(S.diag)$('diag').textContent=(S.car?'Car: '+S.car.genName+(S.car.sohLbc>0?', battery SOH '+S.car.sohLbc.toFixed(2)+'%':'')+(S.car.curK>0?', current correction \u00d7'+S.car.curK.toFixed(3):', current correction: still learning')+(S.car.calAhS>0?' (next update: '+S.car.calAhS.toFixed(1)+' of ~'+(0.1*(S.ah||0)).toFixed(1)+' Ah gathered)':'')+'\n':'')+
     'Tires: '+(S.diag.tpms||'not read yet')+'\nGear: '+(S.diag.gear||'not read yet')+'\nOdometer: '+(S.diag.odo||'not read yet')+'\nSpeed: '+(S.diag.speed||'not read yet')+(S.diag.err?'\nError: '+S.diag.err:'');
 }
 
@@ -356,6 +358,8 @@ var COLS=[
  ['dist','Distance',function(){return du()},function(t){return t.flags&2?'Charging':(dist(t)!==null?f(dist(t),1):'')}],
  ['eff','Efficiency',eu,function(t){var e=eff(t);return e?f(e,1):''}],
  ['deff','Driving only',eu,function(t){var e=deff(t);return e?f(e,1):''}],
+ ['batt','Battery says','kWh',function(t){var e=battKwh(t);return e!==null?f(e,2):''}],
+ ['ck','Current fix','\u00d7',function(t){return t.ck>0?f(t.ck,3):''}],
  ['net','Used (net)','kWh',function(t){return t.flags&2?'+'+f(-net(t),1):f(net(t),2)}],
  ['out','Energy out','kWh',function(t){return f(t.whU/1000,2)}],
  ['regen','Regen','kWh',function(t){return f(t.whI/1000,2)}],

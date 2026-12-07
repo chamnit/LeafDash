@@ -112,7 +112,7 @@ static void sendStatus() {
     j += ",\"hx\":" + String(leaf.hxPct, 2) + ",\"ah\":" + String(leaf.ah, 2);
     if (leaf.v12 > 0) j += ",\"v12\":" + String(leaf.v12, 2);
   }
-  if (g1 && g2) j += ",\"kw\":" + String(leaf.packV * leaf.currentA / 1000.0f, 1) + ",\"packV\":" + String(leaf.packV, 1);
+  if (g1 && g2) j += ",\"kw\":" + String(powerCalKw(), 1) + ",\"packV\":" + String(leaf.packV, 1);
   if (g2) j += ",\"cellMin\":" + String(leaf.cellMin) + ",\"cellMax\":" + String(leaf.cellMax);
   if (g2) {                                      // all 96 cells, mV (0 = no reading), for the cell skyline
     j += ",\"cells\":[";
@@ -142,7 +142,8 @@ static void sendStatus() {
   j += ",\"store\":{\"usedKB\":" + String(usedKB) + ",\"totalKB\":" + String(storageTotalKB()) +
        ",\"trips\":" + String(storageTripCount()) + "}";
   j += ",\"car\":{\"gen\":" + String(leaf.gen) + ",\"genName\":\"" + genName(leaf.gen) + "\",\"g1len\":" + String(leaf.g1Len) +
-       ",\"sohLbc\":" + String(leaf.sohLbc, 2) + "}";
+       ",\"sohLbc\":" + String(leaf.sohLbc, 2) + ",\"curK\":" + String(settings.curK, 4) +
+       ",\"calAhR\":" + String(settings.calAhRead, 2) + ",\"calAhS\":" + String(settings.calAhSoc, 2) + "}";
   j += ",\"diag\":{\"tpms\":\"" + jsonEscape(diag.tpms) + "\",\"gear\":\"" + jsonEscape(diag.gear) +
        "\",\"odo\":\"" + jsonEscape(diag.odo) + "\",\"speed\":\"" + jsonEscape(diag.speed) + "\",\"err\":\"" + jsonEscape(lastError) + "\"}";
   j += ",\"net\":{\"setup\":" + String(setupMode ? "true" : "false") + ",\"host\":\"" + netHostName() + "\",\"ap\":\"" + jsonEscape(netStatus.apName) +
@@ -178,7 +179,7 @@ static String tripJson(const TripRec& r) {
            "\"whU\":%u,\"whI\":%u,\"g0\":%u,\"g1\":%u,\"tmin\":%d,\"tmax\":%d,\"plo\":%.1f,\"phi\":%.1f,"
            "\"ah\":%.2f,\"hx\":%.2f,\"soh\":%.2f,\"qc\":%d,\"l12\":%d,"
            "\"pk\":%s,\"pr\":%s,\"cd\":%d,\"out\":%s,\"clim\":%d,\"aux\":%d,\"v12\":%s,"
-           "\"fw\":%u,\"cov\":%d,\"drv\":%d,\"cl\":%u,\"cn\":%u,\"pv0\":%.1f,\"pv1\":%.1f,\"pvm\":%.1f,\"flags\":%u}",
+           "\"fw\":%u,\"cov\":%d,\"drv\":%d,\"cl\":%u,\"cn\":%u,\"pv0\":%.1f,\"pv1\":%.1f,\"pvm\":%.1f,\"flags\":%u,\"ck\":%.4f}",
            (unsigned)r.id, (unsigned)r.startEpoch, (unsigned)r.durationS,
            r.odoStartM == ODO_NONE ? -1L : (long)r.odoStartM, r.odoEndM == ODO_NONE ? -1L : (long)r.odoEndM,
            r.socStart / 100.0, r.socEnd / 100.0, (unsigned)r.whUsed, (unsigned)r.whIn,
@@ -192,7 +193,7 @@ static String tripJson(const TripRec& r) {
            r.climateWh == COUNT_NONE ? -1 : (int)r.climateWh, r.auxWh == COUNT_NONE ? -1 : (int)r.auxWh,
            r.v12Low10mV ? String(r.v12Low10mV / 100.0, 2).c_str() : "null",
            r.fw, r.coveragePct == COVER_NONE ? -1 : (int)r.coveragePct, r.driveS == COUNT_NONE ? -1 : (int)r.driveS,
-           r.cellLowMv, r.cellLowNo, r.packVStart10 / 10.0, r.packVEnd10 / 10.0, r.packVMin10 / 10.0, r.flags);
+           r.cellLowMv, r.cellLowNo, r.packVStart10 / 10.0, r.packVEnd10 / 10.0, r.packVMin10 / 10.0, r.flags, r.curK10k / 10000.0);
   return b;
 }
 

@@ -46,7 +46,8 @@ struct TripRec {               // 96 bytes
   uint16_t sohLbc100;          // the battery's own SOH (group 0x61, as Leaf Spy shows), % x 100, 0 if not read
   uint16_t rollS;              // seconds actually rolling (Drive, wheels turning), 0 if not tracked
   uint8_t  edgeKmh;             // rolling speed in the first and last whole mile/km (streets near the ends), km/h, 0 if not measured
-  uint8_t  reserved[4];        // room for future fields without another layout change (zeros)
+  uint16_t curK10k;            // current correction used for this trip's energy, x 10000 (e.g. 7800 = x0.78), 0 = none (before firmware 5)
+  uint8_t  reserved[2];        // room for future fields without another layout change (zeros)
 };
 #pragma pack(pop)
 

@@ -21,6 +21,9 @@ void settingsLoad() {
   settings.dongleSvc = p.getString("msvc", "");
   settings.newPackAh = p.getFloat("ah", NEW_PACK_AH);
   settings.speedK = p.getFloat("spdk", 0);
+  settings.curK = p.getFloat("curk", 0);
+  settings.calAhRead = p.getFloat("calAhR", 0);
+  settings.calAhSoc = p.getFloat("calAhS", 0);
   settings.tempF     = p.getBool("tempF", TEMP_FAHRENHEIT);
   settings.bigKwh    = p.getBool("bigKwh", BIG_KWH);
   settings.distUnits = p.getUChar("distU", DIST_UNITS);
@@ -56,6 +59,8 @@ void settingsLoad() {
     if (seen != 0x0F) for (uint8_t i = 0; i < 4; i++) settings.tireMap[i] = i;
   }
   if (settings.newPackAh < 10 || settings.newPackAh > 300) settings.newPackAh = NEW_PACK_AH;
+  if (!(settings.curK >= 0.5f && settings.curK <= 1.5f)) settings.curK = 0;       // also catches NaN
+  if (!(settings.calAhRead >= 0 && settings.calAhRead < 1000) || !(settings.calAhSoc >= 0 && settings.calAhSoc < 1000)) settings.calAhRead = settings.calAhSoc = 0;
   settingsApplyTimezone();
 }
 
@@ -89,6 +94,9 @@ void settingsSave() {
   p.putString("msvc", settings.dongleSvc);
   p.putFloat("ah", settings.newPackAh);
   p.putFloat("spdk", settings.speedK);
+  p.putFloat("curk", settings.curK);
+  p.putFloat("calAhR", settings.calAhRead);
+  p.putFloat("calAhS", settings.calAhSoc);
   p.putBool("tempF", settings.tempF);
   p.putBool("bigKwh", settings.bigKwh);
   p.putUChar("distU", settings.distUnits);

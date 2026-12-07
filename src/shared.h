@@ -76,6 +76,12 @@ inline bool packKwh(float& kwh) {
   return false;
 }
 
+// Battery current with the learned correction (trip.cpp learns it from the
+// battery's own SOC drop: the raw reading ran ~25-30% high on the owner's
+// car). Use this for power and energy; leaf.currentA stays the raw reading.
+inline float currentCal() { return leaf.currentA * (settings.curK > 0 ? settings.curK : 1.0f); }
+inline float powerCalKw() { return leaf.packV * currentCal() / 1000.0f; }
+
 // Lowest / highest tire pressure we have, false if none.
 inline bool tireRange(float& lo, float& hi) {
   lo = 999; hi = 0;
