@@ -82,11 +82,18 @@ th small{display:block;font-weight:400}
 tr.chg td{color:var(--muted)}
 td.good{color:var(--green);font-weight:700}td.poor{color:var(--amber);font-weight:700}
 .colpanel{background:var(--panel);border-radius:14px;padding:10px 12px;margin-bottom:12px}
-.colpanel ul{list-style:none;margin:0;padding:0;columns:2 220px;column-gap:24px}
+.colpanel ul{list-style:none;margin:0;padding:0}
+.colpanel ul.off{columns:2 220px;column-gap:24px}
+.colpanel h4{margin:6px 0 4px;font-size:13px;font-weight:600;color:var(--muted,#667)}
 .colpanel li{display:flex;align-items:center;gap:8px;padding:4px 0;break-inside:avoid}
 .colpanel li label{flex:1;display:flex;gap:8px;align-items:center}
-.colpanel li button{border:0;background:#fff;border-radius:8px;width:30px;height:28px;color:var(--ink)}
-.colpanel li button:disabled{opacity:.3}
+.colpanel ul.on li{background:#fff;border-radius:10px;padding:6px 8px;margin:4px 0;border:2px solid transparent;user-select:none;-webkit-user-select:none}
+.colpanel .grip{border:0;background:none;font-size:20px;line-height:1;width:36px;height:32px;cursor:grab;touch-action:none;color:var(--ink);border-radius:8px}
+.colpanel .grip:focus-visible{outline:2px solid var(--blue)}
+.colpanel li.drag{position:relative;z-index:2;box-shadow:0 6px 18px rgba(0,0,0,.18);opacity:.95}
+.colpanel li.drag .grip{cursor:grabbing}
+.colpanel li.before{border-top-color:var(--blue)}
+.colpanel li.after{border-bottom-color:var(--blue)}
 .colpanel .row{display:flex;gap:10px;margin-top:10px}
 .small{border:0;background:var(--panel);border-radius:999px;padding:7px 14px;color:var(--ink);text-decoration:none;font-size:14px}
 .small.dark{background:var(--ink);color:#fff}
@@ -120,7 +127,7 @@ details pre{white-space:pre-wrap;font-size:12px;background:var(--panel);padding:
 <h2>Trips</h2>
 <p class="sub">Newest first. Drag a heading to move a column, or use Columns to add, hide and reorder. LeafDash remembers your layout.</p>
 <div class="tblbar"><button type="button" class="small dark" id="colBtn" aria-expanded="false" aria-controls="colPanel">Columns</button><span class="saved" id="colSaved" role="status"></span></div>
-<div class="colpanel" id="colPanel" hidden><ul id="colList"></ul><div class="row"><button type="button" class="small" id="colReset">Back to the default columns</button></div></div>
+<div class="colpanel" id="colPanel" hidden><h4>Shown, in this order: drag &#8801; to move</h4><ul class="on" id="colOn"></ul><h4>Not shown: tick to add</h4><ul class="off" id="colOff"></ul><div class="row"><button type="button" class="small" id="colReset">Back to the default columns</button></div></div>
 <div class="tw"><table id="tbl"><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
 <button type="button" class="show" id="showMore" hidden>Show more trips</button>
 
@@ -411,16 +418,40 @@ function showTrips(){
   $('showMore').hidden=list.length<=shown;
 }
 function showColList(){
-  var ul=$('colList');ul.innerHTML='';
-  var order=cols.concat(COLS.map(function(c){return c[0]}).filter(function(k){return cols.indexOf(k)<0}));
-  order.forEach(function(k){var c=colDef(k),on=cols.indexOf(k)>=0,i=cols.indexOf(k),li=el('li');
-    var nm=c[1]+(unitOf(c)?' ('+unitOf(c)+')':'');
-    li.innerHTML='<label><input type="checkbox"'+(on?' checked':'')+(k=='date'?' disabled':'')+'> '+nm+'</label>'+
-      '<button type="button" aria-label="Move '+c[1]+' left"'+(on&&i>0?'':' disabled')+'>↑</button><button type="button" aria-label="Move '+c[1]+' right"'+(on&&i<cols.length-1?'':' disabled')+'>↓</button>';
-    var cb=li.querySelector('input'),bs=li.querySelectorAll('button');
-    cb.onchange=function(){if(cb.checked)cols.push(k);else cols.splice(cols.indexOf(k),1);showTrips();showColList();saveCols()};
-    bs[0].onclick=function(){moveCol(k,cols.indexOf(k)-1)};bs[1].onclick=function(){moveCol(k,cols.indexOf(k)+1)};
-    ul.appendChild(li)});
+  var on=$('colOn'),off=$('colOff');on.innerHTML='';off.innerHTML='';
+  function nameOf(c){return c[1]+(unitOf(c)?' ('+unitOf(c)+')':'')}
+  // Shown columns, in table order: a grip to drag (or arrow keys when it has focus).
+  cols.forEach(function(k,i){var c=colDef(k);if(!c)return;var li=el('li');li.dataset.k=k;
+    li.innerHTML='<button type="button" class="grip" aria-label="Move '+c[1]+': drag, or use the arrow keys">&#8801;</button>'+
+      '<label><input type="checkbox" checked'+(k=='date'?' disabled':'')+'> '+nameOf(c)+'</label>';
+    var cb=li.querySelector('input'),g=li.querySelector('.grip');
+    cb.onchange=function(){cols.splice(cols.indexOf(k),1);showTrips();showColList();saveCols()};
+    g.onkeydown=function(e){var d=e.key=='ArrowUp'?-1:e.key=='ArrowDown'?1:0;if(!d)return;e.preventDefault();
+      moveCol(k,cols.indexOf(k)+d);var n=document.querySelector('#colOn li[data-k="'+k+'"] .grip');if(n)n.focus()};
+    g.onpointerdown=function(e){dragCol(e,li,k)};
+    on.appendChild(li)});
+  // Not shown: tick to add (goes at the end of the table).
+  COLS.forEach(function(c){var k=c[0];if(cols.indexOf(k)>=0)return;var li=el('li');
+    li.innerHTML='<label><input type="checkbox"> '+nameOf(c)+'</label>';
+    li.querySelector('input').onchange=function(){cols.push(k);showTrips();showColList();saveCols()};
+    off.appendChild(li)});
+}
+// Drag a shown column by its grip: the row follows the pointer (mouse or
+// finger), a blue line shows where it will land, and letting go moves it.
+function dragCol(e,li,k){
+  e.preventDefault();var g=e.currentTarget,y0=e.clientY,to=cols.indexOf(k);try{g.setPointerCapture(e.pointerId)}catch(x){}li.classList.add('drag');
+  var items=[].slice.call($('colOn').children);
+  function mark(){items.forEach(function(x){x.classList.remove('before','after')});
+    var others=items.filter(function(x){return x!==li});if(!others.length)return;
+    if(to>=others.length)others[others.length-1].classList.add('after');else others[to].classList.add('before')}
+  function move(ev){var y=ev.clientY;li.style.transform='translateY('+(y-y0)+'px)';
+    // new position = how many of the other rows have their middle above the pointer
+    var n=0;items.forEach(function(x){if(x===li)return;var r=x.getBoundingClientRect();if(r.top+r.height/2<y)n++});
+    if(n!==to){to=n;mark()}}
+  function up(){g.removeEventListener('pointermove',move);g.removeEventListener('pointerup',up);g.removeEventListener('pointercancel',up);
+    li.classList.remove('drag');li.style.transform='';items.forEach(function(x){x.classList.remove('before','after')});
+    if(to!==cols.indexOf(k))moveCol(k,to);else showColList()}
+  g.addEventListener('pointermove',move);g.addEventListener('pointerup',up);g.addEventListener('pointercancel',up);
 }
 
 function showAll(){showPack();showStats();showCharts();showTrips()}
