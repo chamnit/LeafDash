@@ -10,6 +10,7 @@
 #include "evlog.h"
 #include "soccurve.h"
 #include <WiFi.h>
+#include <WiFiUdp.h>
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
@@ -31,7 +32,8 @@ static uint32_t hotspotUntil = 0;    // keep looking for the phone hotspot until
 static uint8_t notSeen[3] = {0, 0, 0};   // attempts in a row where the network wasn't in the scan, per target
 static volatile uint8_t lastDropReason = 0;   // why the network dropped us (ESP-IDF reason code)
 static bool quickRetry = false;                // dropped while connected: try again in a few seconds
-static bool homeAway = false;        // home Wi-Fi wasn't in the last scan: we're probably not at home
+static bool homeAway = false;
+static uint32_t joinedAt = 0;               // when the station connection came up (for the time log)        // home Wi-Fi wasn't in the last scan: we're probably not at home
 
 static const uint32_t STA_RETRY_MS = 120000;   // retry home Wi-Fi every 2 min while parked
 static const uint32_t STA_TIMEOUT_MS = 20000;
@@ -656,6 +658,7 @@ static void scanDone(int n, uint32_t now) {
 
 static void onStaConnected() {
   staTrying = false;
+  joinedAt = millis();
   if (staTarget == STA_HOTSPOT) { const String n = WiFi.SSID(); if (n.length()) hsExactSave(n); }
   if (staTarget == STA_HOME) homeSave();
   netStatus.staOn = true;
@@ -675,6 +678,100 @@ static void onStaConnected() {
   startServer();
   Serial.printf("[wifi] connected to %s, http://%s.local or http://%s\n",
                 netStatus.onHotspot ? "hotspot" : "home Wi-Fi", netHostName().c_str(), netStatus.ip.c_str());
+}
+
+// ---- Getting the time quickly once joined ----
+// The ESP32's built-in time client (configTime) waits a few seconds before
+// its first request and about 15 s before retrying a lost one, so on a phone
+// hotspot (with Bluetooth sharing the radio) the time sometimes took 30-40 s.
+// This asks three time servers directly, by address (no name lookup to wait
+// on), every 1.5 s until one answers. If none has after 6 s (some networks
+// block time requests), it reads the date from a web server's reply instead.
+// configTime() still runs too, as a backup and to keep the clock in step.
+static WiFiUDP ntpUdp;
+static bool ntpOpen = false, httpTried = false;
+static uint32_t ntpStart = 0, ntpLastSend = 0;
+static const uint8_t NTP_IPS[3][4] = { { 216, 239, 35, 0 },     // time.google.com
+                                       { 162, 159, 200, 1 },    // time.cloudflare.com
+                                       { 129, 6, 15, 28 } };    // time-a-g.nist.gov
+static const uint32_t NTP_1900_TO_1970 = 2208988800UL;
+
+// Days since 1970-01-01 for a calendar date (Howard Hinnant's algorithm).
+static int64_t daysFromCivil(int y, unsigned m, unsigned d) {
+  y -= m <= 2;
+  const int era = (y >= 0 ? y : y - 399) / 400;
+  const unsigned yoe = (unsigned)(y - era * 400);
+  const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+  return (int64_t)era * 146097 + (int64_t)(yoe * 365 + yoe / 4 - yoe / 100 + doy) - 719468;
+}
+
+static void timeSetFast(uint32_t epoch, const char* how) {
+  clockSet(epoch, how);
+  evlog("time: %u s after joining Wi-Fi", (unsigned)((millis() - joinedAt) / 1000));
+}
+
+// "Date: Tue, 08 Dec 2026 17:15:02 GMT" from a web server (Cloudflare's
+// 1.1.1.1, by address). One try per join; waits up to 3 s.
+static bool timeFromWeb() {
+  WiFiClient c;
+  c.setTimeout(3);
+  if (!c.connect(IPAddress(1, 1, 1, 1), 80, 3000)) return false;
+  c.print("HEAD / HTTP/1.1\r\nHost: 1.1.1.1\r\nConnection: close\r\n\r\n");
+  const uint32_t t0 = millis();
+  bool ok = false;
+  while (millis() - t0 < 3000 && (c.connected() || c.available())) {
+    if (!c.available()) { delay(5); continue; }
+    String line = c.readStringUntil('\n');
+    if (!line.startsWith("Date:") && !line.startsWith("date:")) { if (line.length() <= 2) break; continue; }
+    int d, y, H, M, S; char mon[4] = "";
+    if (sscanf(line.c_str() + 5, " %*3s, %d %3s %d %d:%d:%d", &d, mon, &y, &H, &M, &S) == 6) {
+      static const char* MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+      const char* p = strstr(MONTHS, mon);
+      if (p && strlen(mon) == 3) {
+        const int64_t e = daysFromCivil(y, (unsigned)((p - MONTHS) / 3 + 1), (unsigned)d) * 86400 + H * 3600 + M * 60 + S;
+        if (e > 1704067200LL && e < 4102444800LL) { timeSetFast((uint32_t)e, "web date"); ok = true; }
+      }
+    }
+    break;
+  }
+  c.stop();
+  return ok;
+}
+
+static void fastTimeService(uint32_t now) {
+  if (!netStatus.staOn || clockValid()) {
+    if (ntpOpen) { ntpUdp.stop(); ntpOpen = false; }
+    return;
+  }
+  if (!ntpOpen) {
+    if (!ntpUdp.begin(4123)) return;
+    ntpOpen = true; ntpStart = now; ntpLastSend = 0; httpTried = false;
+  }
+  // Answer in?
+  uint8_t b[48];
+  while (ntpUdp.parsePacket() >= 48) {
+    if (ntpUdp.read(b, 48) != 48) break;
+    const uint8_t mode = b[0] & 7, stratum = b[1];
+    const uint32_t secs = ((uint32_t)b[40] << 24) | ((uint32_t)b[41] << 16) | ((uint32_t)b[42] << 8) | b[43];
+    if (mode == 4 && stratum >= 1 && stratum <= 15 && secs > NTP_1900_TO_1970 + 1704067200UL) {
+      timeSetFast(secs - NTP_1900_TO_1970, "NTP");
+      ntpUdp.stop(); ntpOpen = false;
+      return;
+    }
+  }
+  // Ask again every 1.5 s, all three at once.
+  if (!ntpLastSend || now - ntpLastSend >= 1500) {
+    memset(b, 0, sizeof b);
+    b[0] = 0x23;                                    // version 4, client
+    for (const auto& ip : NTP_IPS) {
+      ntpUdp.beginPacket(IPAddress(ip[0], ip[1], ip[2], ip[3]), 123);
+      ntpUdp.write(b, sizeof b);
+      ntpUdp.endPacket();
+    }
+    ntpLastSend = now;
+  }
+  // No answer after 6 s: the date from a web server, once.
+  if (!httpTried && now - ntpStart > 6000) { httpTried = true; timeFromWeb(); }
 }
 
 // Drop the station connection only (our own network, if up, stays up).
@@ -737,6 +834,7 @@ static void serviceSta(uint32_t now) {
     if (netStatus.result != "joined, no internet time") evlog("Wi-Fi: joined, but no time from the internet");
     netStatus.result = "joined, no internet time";   // connected, but NTP never answered
   }
+  fastTimeService(now);
 }
 
 static void allOff() {

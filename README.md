@@ -338,6 +338,8 @@ The board has no battery-backed clock, so it gets the time from:
    - CrowPanel: wire it to the 4-pin header marked GND / 3V3 / IO41 / IO40: GND→GND, VCC→3V3, **SDA→IO41, SCL→IO40**.
    - OLED build: put it on the same SDA/SCL pins as the OLED (GPIO 21/22).
    - It's detected automatically. Many cheap DS3231 boards try to charge their coin cell: fit a rechargeable LIR2032, or remove the charging diode/resistor if you use a CR2032.
+**Getting the time fast.** Once LeafDash is on Wi-Fi (home or hotspot) it asks three time servers directly (Google, Cloudflare, NIST, by address, so there's no name lookup to wait for) every 1.5 s until one answers, usually within a second. If none answers within 6 s (some networks block time requests), it reads the date from a web server's reply instead. The connection log notes how long it took ("time: 2 s after joining Wi-Fi"). The ESP32's own time client still runs as a backup; on its own it sometimes took 30–40 s, because it waits about 15 s before repeating a lost request.
+
 3. **Home Wi-Fi (internet time).** Once the dongle is connected (a few seconds after power-on), LeafDash joins home Wi-Fi if it's in range and gets the time. Trips that started before that get their date filled in. After the first join it remembers the access point and channel and goes straight to them, skipping the scan.
 4. **Your phone's browser.** Opening the LeafDash web page sets the clock if nothing better has.
 
