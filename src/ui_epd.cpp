@@ -727,7 +727,6 @@ static void drawTrend() {
   if (n != cachedCount || strncmp(settings.chart.c_str(), cachedChart, sizeof cachedChart)) {   // newest MAXP trips with a reading, oldest first
     cachedCount = n; strncpy(cachedChart, settings.chart.c_str(), sizeof cachedChart - 1); np = 0;
     float ty[MAXP], tx[MAXP];
-    bool allX = true;
     for (uint32_t i = n; i-- > 0 && np < MAXP;) {
       TripRec r;
       if (!storageReadTrip(i, r) || (r.flags & TRIP_CHARGE)) continue;
@@ -739,10 +738,10 @@ static void drawTrend() {
       float x = -1;
       if (xk == 1 && r.startEpoch) x = r.startEpoch / 86400.0f;                 // days
       if (xk == 2 && r.odoEndM != ODO_NONE) x = metresTo(r.odoEndM);
-      if (xk != 0 && x < 0) allX = false;
+      if (xk != 0 && x < 0) continue;            // no date / odometer reading (early trips): left out
       ty[np] = y; tx[np] = x; np++;
     }
-    xUsed = allX ? xk : 0;                       // a trip without a date / odometer: show all by trip
+    xUsed = xk;
     for (int i = 0; i < np; i++) { ys[i] = ty[np - 1 - i]; xs[i] = xUsed ? tx[np - 1 - i] : (float)i; }
   }
   if (np < 2) { text(&FreeSans9pt7b, 2, 60, "Needs a few trips first"); return; }

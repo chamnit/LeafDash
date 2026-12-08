@@ -327,11 +327,11 @@ function saveView(){$('hSaved').textContent='';try{localStorage.setItem('ldChart
 function showHealth(){
   loadView();
   var yk=HY[hView.y],xk=hView.x,dr=drives(),note='';
-  // If some drives have no date (or no odometer), use trip number so none are dropped.
-  if(xk=='date'&&dr.some(function(t){return yk[2](t)!==null&&!t.start})){xk='trip';note=' Some drives have no date, so they are shown by trip number.'}
-  if(xk=='odo'&&dr.some(function(t){return yk[2](t)!==null&&odo(t)===null})){xk='trip';note=' Some drives have no odometer reading, so they are shown by trip number.'}
-  var xd=HX[xk],hp=[];
-  dr.forEach(function(t,i){var y=yk[2](t),x=xd[1](t,i);if(y!==null&&x!==null)hp.push({x:x,y:y,t:t})});
+  // Drives without the chosen x (no date, no odometer reading: the first
+  // trips, before it could be read) are left out, and the note says how many.
+  var xd=HX[xk],hp=[],missing=0;
+  dr.forEach(function(t,i){var y=yk[2](t),x=xd[1](t,i);if(y===null)return;if(x===null){missing++;return}hp.push({x:x,y:y,t:t})});
+  if(missing)note=' '+missing+(missing==1?' drive has':' drives have')+' no '+(xk=='date'?'date':xk=='odo'?'odometer reading':xd[0].toLowerCase())+' and '+(missing==1?'is':'are')+' left out.';
   hp.sort(function(a,b){return a.x-b.x});
   if(hp.length<2){$('healthChart').innerHTML='<p class="empty">Needs two drives with '+yk[0]+' and '+xd[0].toLowerCase()+'.</p>';$('healthSub').textContent='How the battery is aging, from each drive.';return}
   var xs=hp.map(function(p){return p.x}),hy=hp.map(function(p){return p.y}),lo=xs[0],hi=xs[xs.length-1],tk,fit=null,fitTxt='';
