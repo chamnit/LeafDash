@@ -8,6 +8,7 @@
 #include "web_pages.h"
 #include "metrics.h"
 #include "evlog.h"
+#include "soccurve.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
@@ -112,7 +113,7 @@ static void sendStatus() {
     j += ",\"hx\":" + String(leaf.hxPct, 2) + ",\"ah\":" + String(leaf.ah, 2);
     if (leaf.v12 > 0) j += ",\"v12\":" + String(leaf.v12, 2);
   }
-  if (g1 && g2) j += ",\"kw\":" + String(powerCalKw(), 1) + ",\"packV\":" + String(leaf.packV, 1);
+  if (g1 && g2) j += ",\"kw\":" + String(livePowerKw(), 1) + ",\"packV\":" + String(leaf.packV, 1);
   if (g2) j += ",\"cellMin\":" + String(leaf.cellMin) + ",\"cellMax\":" + String(leaf.cellMax);
   if (g2) {                                      // all 96 cells, mV (0 = no reading), for the cell skyline
     j += ",\"cells\":[";
@@ -142,8 +143,7 @@ static void sendStatus() {
   j += ",\"store\":{\"usedKB\":" + String(usedKB) + ",\"totalKB\":" + String(storageTotalKB()) +
        ",\"trips\":" + String(storageTripCount()) + "}";
   j += ",\"car\":{\"gen\":" + String(leaf.gen) + ",\"genName\":\"" + genName(leaf.gen) + "\",\"g1len\":" + String(leaf.g1Len) +
-       ",\"sohLbc\":" + String(leaf.sohLbc, 2) + ",\"curK\":" + String(settings.curK, 4) +
-       ",\"calAhR\":" + String(settings.calAhRead, 2) + ",\"calAhS\":" + String(settings.calAhSoc, 2) + "}";
+       ",\"sohLbc\":" + String(leaf.sohLbc, 2) + "}";
   j += ",\"diag\":{\"tpms\":\"" + jsonEscape(diag.tpms) + "\",\"gear\":\"" + jsonEscape(diag.gear) +
        "\",\"odo\":\"" + jsonEscape(diag.odo) + "\",\"speed\":\"" + jsonEscape(diag.speed) + "\",\"err\":\"" + jsonEscape(lastError) + "\"}";
   j += ",\"net\":{\"setup\":" + String(setupMode ? "true" : "false") + ",\"host\":\"" + netHostName() + "\",\"ap\":\"" + jsonEscape(netStatus.apName) +
@@ -281,6 +281,33 @@ static void sendTripsCsv() {
 }
 
 // The page sends the browser's clock. Used only if we have nothing better.
+// The SOC curve (soccurve.h): per 1% step, Wh and Ah per % where measured,
+// plus the measured capacity and what the battery itself reports.
+static void sendSocCurve() {
+  lastWebMs = millis();
+  String j = "{\"steps\":[";
+  for (int i = 0; i < SOC_STEPS; i++) {
+    float w, a, seen;
+    const bool ok = socCurveStep(i, w, a, seen);
+    if (i) j += ",";
+    float fw;
+    const String fit = socCurveFitted(i, fw) ? String(fw, 1) : String("null");
+    j += ok ? "[" + String(w, 1) + "," + String(a, 4) + "," + String(seen, 2) + "," + fit + "]"
+            : "[null,null," + String(seen, 2) + "," + fit + "]";
+  }
+  j += "],\"measured\":" + String(socCurveCoverage()) + ",\"fitted\":" + String(socCurveFittedSteps()) +
+       ",\"fitDrives\":" + String(socCurveFitDrives());
+  float kwh, ah;
+  if (socCurveCapacity(kwh, ah)) j += ",\"kwh\":" + String(kwh, 2) + ",\"ah\":" + String(ah, 2);
+  float left;
+  if (fresh(leaf.g1, leaf.g1At) && socCurveKwhLeft(leaf.socPct, left)) j += ",\"kwhLeft\":" + String(left, 2) + ",\"soc\":" + String(leaf.socPct, 2);
+  // What the battery reports, for comparison: its Ah, and full by GIDs.
+  if (leaf.ah > 0) j += ",\"bmsAh\":" + String(leaf.ah, 2);
+  if (leaf.gids && leaf.socPct > 5) j += ",\"bmsKwhFull\":" + String(leaf.gids * WH_PER_GID / 1000.0f / (leaf.socPct / 100.0f), 2);
+  j += "}";
+  server.send(200, "application/json", j);
+}
+
 static void handleTime() {
   uint32_t e = server.arg("epoch").toInt();
   if (e && (!clockValid() || (strcmp(clockSource(), "browser") == 0 && labs((long)(e - clockNow())) > 120)))
@@ -409,6 +436,12 @@ static void addRoutes() {
   server.on("/api/trips", HTTP_GET, sendTrips);
   server.on("/trips.csv", HTTP_GET, sendTripsCsv);
   server.on("/api/time", HTTP_GET, handleTime);
+  server.on("/api/soccurve", HTTP_GET, sendSocCurve);
+  server.on("/soccurve.csv", HTTP_GET, [] {
+    lastWebMs = millis();
+    server.sendHeader("Content-Disposition", "attachment; filename=leafdash_soc_curve.csv");
+    server.send(200, "text/csv", socCurveCsv());
+  });
   server.on("/api/scan", HTTP_GET, handleScan);
   server.on("/api/ble", HTTP_GET, handleBle);
   server.on("/api/save", HTTP_POST, handleSave);

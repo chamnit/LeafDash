@@ -9,7 +9,7 @@ struct LeafData {
   // Group 0x01
   bool g1 = false; uint32_t g1At = 0;
   float socPct = 0, hxPct = 0, ah = 0, sohPct = 0, currentA = 0, v12 = 0;
-  float current2A = 0;             // the reply's second current value (p[8..11]); compared with the first, see trip.cpp
+  float current1A = 0;             // the reply's first current value (p[2..5]): 1.36x currentA on the owner's car; logged for comparison only
   uint8_t g1Len = 0;               // ISO-TP length seen, for the info page
   // Group 0x02
   bool g2 = false; uint32_t g2At = 0;
@@ -76,11 +76,8 @@ inline bool packKwh(float& kwh) {
   return false;
 }
 
-// Battery current with the learned correction (trip.cpp learns it from the
-// battery's own SOC drop: the raw reading ran ~25-30% high on the owner's
-// car). Use this for power and energy; leaf.currentA stays the raw reading.
-inline float currentCal() { return leaf.currentA * (settings.curK > 0 ? settings.curK : 1.0f); }
-inline float powerCalKw() { return leaf.packV * currentCal() / 1000.0f; }
+// Power in or out of the pack right now, kW (+ = out).
+inline float livePowerKw() { return leaf.packV * leaf.currentA / 1000.0f; }
 
 // Lowest / highest tire pressure we have, false if none.
 inline bool tireRange(float& lo, float& hi) {

@@ -20,6 +20,7 @@
 #include "trip.h"
 #include "net.h"
 #include "evlog.h"
+#include "soccurve.h"
 #include <WiFi.h>
 #include <LittleFS.h>
 #include <esp_system.h>
@@ -858,14 +859,17 @@ static bool decodeGroup1(const uint8_t* p, size_t len) {
   }
   if (leaf.gen != gen) { leaf.gen = gen; Serial.printf("[lbc] car: %s\n", genName(gen)); }
   int32_t iraw = (int32_t)(((uint32_t)p[2] << 24) | ((uint32_t)p[3] << 16) | ((uint32_t)p[4] << 8) | p[5]);
-  leaf.currentA = CURRENT_SIGN * (iraw / 1024.0f);
-  // The reply carries a second current value 6 bytes on (py-nissan-leaf-obd-ble:
-  // "hv_battery_current_2", same scale). Which of the two matches the
-  // battery's own SOC count isn't documented: both are added up per trip and
-  // compared in the connection log (trip.cpp).
+  // Two current values: p[2..5] and p[8..11] (py-nissan-leaf-obd-ble:
+  // "hv_battery_current_1" and "_2", both A/1024). The second is the one
+  // used: on the owner's 2017 car the first read a steady 1.36x the second,
+  // which put a gentle 13-mile commute at 3.5 mi/kWh against the 5.0 the
+  // owner knows from the dash and Leaf Spy; the second gives 4.8-4.9.
+  // The first is kept for the per-trip check line in the connection log.
+  leaf.current1A = CURRENT_SIGN * (iraw / 1024.0f);
+  leaf.currentA = leaf.current1A;                   // if the reply is too short for the second (not seen)
   if (len >= 12) {
     const int32_t i2 = (int32_t)(((uint32_t)p[8] << 24) | ((uint32_t)p[9] << 16) | ((uint32_t)p[10] << 8) | p[11]);
-    leaf.current2A = CURRENT_SIGN * (i2 / 1024.0f);
+    leaf.currentA = CURRENT_SIGN * (i2 / 1024.0f);
   }
   uint16_t v12 = u16(p, 22);
   if (v12 > 6000 && v12 < 20000) leaf.v12 = v12 / 1000.0f;
@@ -992,6 +996,8 @@ void setup() {
   uiBegin();
   clockBegin();          // after uiBegin: the OLED build shares its I2C bus with the RTC
   storageBegin();
+  socCurveBegin();
+  socCurveFitFromTrips();   // first curve from the trip log, for steps not measured yet
   evlogBegin();
   if (storageFormatted()) evlog("storage couldn't be read: formatted it (trip log is empty)");
   LittleFS.remove("/probe.json");   // left over from the trip meter scan experiment

@@ -28,6 +28,7 @@ void settingsResetTires(){ for(int i=0;i<4;i++) settings.tireMap[i]=i; }
 static float GIDKWH=3.4f; bool netJoining(){return false;} void netRetry(){} void settingsApplyTimezone(){} void tripNew(){} void tripEnd(const char*){}
 bool tripGidKwh(float& k){ k=GIDKWH; return GIDKWH>0; }
 bool tripDrivingKwh(float& k){ if(!tripLive.accKnown) return false; k=(tripLive.whUsed-tripLive.whIn-tripLive.climateWh-tripLive.auxWh)/1000; return true; } float tripPackResistance(){ return 0.1f; }
+bool socCurveKwhLeft(float s, float& k){ k=s*0.24f; return true; }
 
 static int problems=0; static int shot=0;
 static void snap(const char* f){ FILE*o=fopen(f,"w"); fprintf(o,"P1\n%d %d\n",W,H); for(int y=0;y<H;y++){for(int x=0;x<W;x++) fprintf(o,"%d ",cv.getPixel(x,y)?1:0); fprintf(o,"\n");} fclose(o);} static std::set<std::string> seenMsg;

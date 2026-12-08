@@ -15,6 +15,7 @@ MemFS g_fs;
 #include "clock.h"
 #include "units.h"
 #include "evlog.h"
+#include "soccurve.h"
 #include "metrics.h"
 #include <functional>
 void evlog(const char*,...){}
@@ -50,7 +51,8 @@ static double drive(double odo0, std::vector<Leg> legs, bool accOn){
 // second's power, whether group 1 / group 2 arrived, and whether in Drive.
 // Returns the trip's saved record (as last written: no clean end unless asked).
 static TripRec energyTrip(int n, std::function<void(int,double&,bool&,bool&,bool&)> f, double& trueOut, double& trueIn, bool end=true){
-  trueOut=trueIn=0; leaf.socPct=80; leaf.packV=370; leaf.accAt=0; leaf.g1=leaf.g2=true; leaf.g1At=leaf.g2At=g_ms;
+  // SOC carries on from the last drive
+  trueOut=trueIn=0; if(leaf.socPct<=0) leaf.socPct=80; leaf.packV=370; leaf.accAt=0; leaf.g1=leaf.g2=true; leaf.g1At=leaf.g2At=g_ms;
   for(int t=0;t<n;t++){
     g_ms+=1000; double kw=0; bool g1=true,g2=true,mv=true; f(t,kw,g1,g2,mv);
     if(kw>0) trueOut+=kw*1000/3600; else trueIn+=-kw*1000/3600;
@@ -70,7 +72,7 @@ static void expect(const char* what, double got, double want, double tolPct){
 }
 int main(){
   LittleFS.begin(true); settings.newPackAh=79; settings.carUnits=ODO_MI;
-  clockBegin(); storageBegin(); clockSet(1764100000,"NTP"); tripBegin();
+  clockBegin(); storageBegin(); socCurveBegin(); clockSet(1764100000,"NTP"); tripBegin();
   double o=20000.62;
   puts("city 8 mi with lights:"); o=drive(o,{{120,30},{60,0},{300,35},{45,0},{240,40},{90,0},{200,25},{30,0}},true);
   puts("highway 15 mi:"); o=drive(o+0.3,{{60,30},{780,65},{60,30},{40,0}},true);
@@ -142,23 +144,31 @@ int main(){
     if(r.durationS<99) bad++;
     leaf.g1=false; for(int i=0;i<60;i++){ g_ms+=1000; failsInRow=5; tripUpdate(); } leaf.g1=true; failsInRow=0;
   }
-  puts("current correction from the SOC drop (reading 1/0.78 too high):");
-  { double to3,ti3; TripRec r; settings.curK=0; settings.calAhRead=settings.calAhSoc=0; leaf.ah=52.2f;
-    // 30 min at 15 kW read (true 0.78 of that), then Park: the SOC falls with the true current
-    auto drive=[&](){ return energyTrip(1810,[](int t,double& kw,bool&,bool&,bool& mv){
-        mv = t<1800; kw = mv ? 15 : 0.5;
-        const double trueA = 0.78*kw*1000/370;          // what really flows
-        leaf.socPct -= trueA/3600.0/52.2*100;            // the battery's own count follows it
-      },to3,ti3); };
-    leaf.socPct=80; r=drive();
-    const float k1=settings.curK;
-    printf("  after drive 1: learned x%.3f (true x0.780) %s\n", k1, fabs(k1-0.78)<0.02?"ok":"WRONG");
-    if(fabs(k1-0.78)>=0.02) bad++;
-    r=drive();
-    const double net=(double)r.whUsed-r.whIn, want=0.78*(to3-ti3);
-    printf("  drive 2: %.0f Wh net, true %.0f Wh (%+.1f%%), record says x%.4f %s\n", net, want, 100*(net-want)/want, r.curK10k/10000.0, fabs(net-want)<0.03*want?"ok":"WRONG");
-    if(fabs(net-want)>=0.03*want) bad++;
-    settings.curK=0; settings.calAhRead=settings.calAhSoc=0;
+  puts("measured SOC curve (true Wh per 1% = 300 - 1.5 x SOC: less near full; 22.5 kWh in all):");
+  { double to4,ti4; socCurveReset(); leaf.ah=60;
+    auto e=[](double soc){ return 300-1.5*soc; };
+    leaf.socPct=98;
+    for(int trip=0;trip<40 && leaf.socPct>22;trip++){            // drive it down from 98% to about 20%, a commute at a time
+      energyTrip(600,[&](int,double& kw,bool&,bool&,bool& mv){ mv=true; kw=15; leaf.socPct -= (15000.0/3600)/e(leaf.socPct); },to4,ti4);
+    }
+    float w,a,c; socCurveStep(90,w,a,c); const double w90=e(90.5);
+    printf("  90-91%%: %.0f Wh per 1%% (true %.0f) %s\n", w, w90, fabs(w-w90)<0.05*w90?"ok":"WRONG");
+    if(fabs(w-w90)>=0.05*w90) bad++;
+    socCurveStep(30,w,a,c); const double w30=e(30.5);
+    printf("  30-31%%: %.0f Wh per 1%% (true %.0f) %s\n", w, w30, fabs(w-w30)<0.05*w30?"ok":"WRONG");
+    if(fabs(w-w30)>=0.05*w30) bad++;
+    float kwh,ah; const bool ok=socCurveCapacity(kwh,ah);
+    printf("  measured capacity %.2f kWh from %d of 100 steps (true 22.50; below %d%% filled flat) %s\n", ok?kwh:0, socCurveCoverage(), 21, ok&&fabs(kwh-22.5)<0.03*22.5?"ok":"WRONG");
+    if(!(ok&&fabs(kwh-22.5)<0.03*22.5)) bad++;
+    float left; socCurveKwhLeft(50,left); double tl=0; for(int k=0;k<50;k++) tl+=e(k+0.5);
+    printf("  energy left at 50%%: %.2f kWh (true %.2f; the SOC x capacity would say %.2f) %s\n", left, tl/1000, 0.5*22.5, fabs(left-tl/1000)<0.05*tl/1000?"ok":"WRONG");
+    if(fabs(left-tl/1000)>=0.05*tl/1000) bad++;
+    // The same drives, seen only as trip records (one total per drive): the first fit per 10% band
+    socCurveFitFromTrips(); float f9=0,f3=0; socCurveFitted(95,f9); socCurveFitted(35,f3);
+    printf("  fit from %d trip records: 90-100%% %.0f Wh per 1%% (true %.0f), 30-40%% %.0f (true %.0f) %s\n", socCurveFitDrives(), f9, e(95), f3, e(35),
+           fabs(f9-e(95))<0.08*e(95)&&fabs(f3-e(35))<0.08*e(35)?"ok":"WRONG");
+    if(!(fabs(f9-e(95))<0.08*e(95)&&fabs(f3-e(35))<0.08*e(35))) bad++;
+    socCurveReset();
   }
   puts("pack voltage sag (V = 380 - 0.1 x current), voltage read every 5 s:");
   { // stop-and-go: 10 s at 150 A, 10 s at 40 A, 5 s regen at -60 A, 5 s stopped at 5 A

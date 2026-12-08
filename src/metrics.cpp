@@ -5,6 +5,7 @@
 #include "storage.h"
 #include "trip.h"
 #include "clock.h"
+#include "soccurve.h"
 
 static const char* NAMES[M_COUNT] = {
   "Pack energy (kWh)", "State of charge", "GIDs", "Range (estimate)", "State of health", "Hx",
@@ -12,22 +13,25 @@ static const char* NAMES[M_COUNT] = {
   "Pack voltage", "12V battery", "Power", "Trip distance", "Trip efficiency", "Blank",
   "Trip energy, net (kWh)", "Trip regen (kWh)", "Time", "Date", "Speed",
   "Trip energy used (kWh)", "Efficiency since charge", "Trip efficiency, driving only",
+  "Pack energy, measured (kWh)",
 };
 static const char* SHORT[M_COUNT] = {
   "kWh", "SOC", "GIDs", "Range", "SOH", "Hx", "Ah", "Temp", "Tires",
   "Spread", "Low", "Pack", "12V", "Power", "Trip", "Eff", "",
   "Net", "Regen", "Time", "Date", "Speed",
   "Used", "Chg eff", "Drv eff",
+  "kWh*",
 };
 static const char* MENU[M_COUNT] = {
   "Pack kWh", "SOC", "GIDs", "Range", "SOH", "Hx", "Capacity Ah", "Pack temp", "Tires",
   "Cell spread", "Lowest cell", "Pack volts", "12V battery", "Power", "Trip distance", "Trip eff", "Blank",
   "Trip kWh net", "Trip regen", "Time", "Date", "Speed",
   "Trip kWh used", "Charge eff", "Drive-only eff",
+  "kWh meas.",
 };
 
 const uint8_t METRIC_ORDER[M_COUNT] = {
-  M_KWH, M_SOC, M_GIDS, M_RANGE, M_SOH, M_HX, M_AH, M_TEMP, M_TIRES, M_SPREAD, M_LOWCELL,
+  M_KWH, M_KWHMEAS, M_SOC, M_GIDS, M_RANGE, M_SOH, M_HX, M_AH, M_TEMP, M_TIRES, M_SPREAD, M_LOWCELL,
   M_PACKV, M_V12, M_POWER, M_TRIPDIST, M_TRIPEFF, M_DRVEFF, M_CHGEFF, M_TRIPOUT, M_TRIPREGEN, M_TRIPKWH, M_SPEED, M_TIME, M_DATE, M_BLANK,
 };
 
@@ -177,7 +181,7 @@ bool metricValue(uint8_t id, String& value, String& unit, String& suffix) {
     case M_POWER:
       unit = "kW"; suffix = " kW";
       if (!g1 || !g2 || leaf.packV <= 0) return false;
-      value = String((int)lroundf(powerCalKw())); return true;
+      value = String((int)lroundf(livePowerKw())); return true;
     case M_TRIPDIST:
       unit = distName(); suffix = String(" ") + distName() + " trip";
       if (!tripLive.active || !tripLive.distanceKnown) return false;
@@ -205,6 +209,11 @@ bool metricValue(uint8_t id, String& value, String& unit, String& suffix) {
       unit = ""; suffix = String(" ") + distName() + "/kWh chg";
       if (!chargeEfficiency(e, m)) return false;
       value = String(metresTo(e), 1); return true;
+    }
+    case M_KWHMEAS: {                    // by the measured SOC curve: needs 10 measured 1% steps
+      unit = "kWh"; suffix = " kWh*";
+      if (!g1 || !socCurveKwhLeft(leaf.socPct, kwh)) return false;
+      value = String(kwh, 1); return true;
     }
     case M_DRVEFF: {                     // without heater/A/C and accessories: what moving the car took
       float k;

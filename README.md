@@ -186,9 +186,9 @@ Trip efficiency is distance ÷ net energy: what left the pack minus what regen p
 
 Distance is the odometer, with the part-miles at each end filled in (see "Distance").
 
-**Current correction (learned).** On the 2017 test car the battery current, as read, made trips use about 25–30% more energy than the battery's own count (its SOC drop × capacity, which GIDs agree with). So LeafDash learns a correction from the battery itself: at each Park it compares the charge the current reading says went through the pack (Ah) with the SOC drop × capacity over the same drive. Once the SOC has dropped 10% of the pack in total (one 13-mile commute is enough), the ratio becomes the correction; later updates blend 70/30 with the previous value. Stretches with the car off never count, because the SOC can drift while the car sits. Energy, power, efficiency and range all use the corrected current.
+**Which current.** The battery controller's reply carries two current values. LeafDash uses the second: on the 2017 test car the first read a steady 1.36× the second (7.14 vs 9.76 Ah, 7.65 vs 10.40 Ah on two drives), which put a gentle 13-mile commute at 3.5 mi/kWh against the 5.0 the owner gets on the dash; the second gives 4.8–4.9. Trips recorded before firmware 6 used the first value and were rescaled once by 0.734 (marked in the record). Each Park still logs both, next to the SOC drop ("trip 31 check: …").
 
-To watch it: the connection log shows each update ("current correction x0.780 …") and a check line at every Park with the trip's energy corrected, uncorrected and by the SOC. The web page's Diagnostics line shows the factor in use, and the trips table has **Battery says** (SOC drop × capacity × pack voltage) and **Current fix** (the factor used for that trip) columns to put next to **Used (net)**. Trips recorded before firmware 5 aren't corrected.
+**The SOC isn't linear in energy.** On the test car the same commute moved the battery's SOC by 19% near full and by 10% mid-charge, with about the same energy measured. An earlier version learned a correction from the SOC drop; it made things worse and is gone. Instead LeafDash now measures the SOC itself (see "Measured battery capacity").
 
 **Voltage between readings.** Current is read every second but pack voltage only every 5 s, and the voltage sags under load and rises during regen. LeafDash learns the pack's internal resistance from pairs of readings at different currents (the connection log shows it each time you park, in milliohms; it rises in the cold and as the pack ages) and estimates the voltage for every current reading from it. Using the last voltage reading as-is overstates energy in stop-and-go driving by around 1%; the simulation check (`make -C test`) shows the difference.
 
@@ -213,6 +213,17 @@ Four numbers, and how they fit together:
 So **pack kWh at the start − trip kWh net ≈ pack kWh now**. Don't subtract regen again: net already has it taken off.
 
 The two sides are measured differently, so expect them to differ a little. Trip energy is LeafDash adding up voltage × current every second. Pack kWh is the car's own GIDs, which move in 77.5 Wh steps and are updated every 10 s. A gap of a few percent is normal. A steady, large gap (both ways, trip after trip) would mean the current scale or the Wh per GID is off: compare both with Leaf Spy's Wh counter and kWh for the same trip.
+
+## Measured battery capacity
+
+The battery reports its own capacity (Ah, and GIDs), but those assume every 1% of SOC holds the same energy, and on an aged pack it doesn't: it drops fast near full and crawls near empty. So LeafDash measures it. While driving, every bit of energy (current × voltage) is booked to the 1% SOC step the battery was in, along with how far the SOC fell. Over drives each step gets its own "Wh per 1%":
+
+- **Measured usable capacity:** the sum over 0–100%. Steps you haven't driven through yet are filled in from their neighbours (and flat beyond the lowest and highest you've seen), so it firms up as you use more of the range.
+- **Energy left, measured:** the sum of the steps below the current SOC. On the main screen as "kWh meas." (shown as kWh*), next to the battery's own GIDs-based kWh.
+
+**A first curve from your past drives.** Each trip record is one total: the energy for its SOC range. At every power-on LeafDash solves all of them together for one Wh-per-1% value per 10% band (least squares, with neighbouring bands kept close), using drives from firmware 3 on (older ones undercounted energy). That fills the curve right away, coarsely, and each band is replaced step by step as the 1% measurements come in. On the 2017 test car, 11 drives gave about 150 Wh per 1% above 70% and 200–280 Wh below, and reproduced each drive's energy within a few percent.
+
+It needs 10 known steps (measured or fitted) before giving totals. Charging and sudden SOC jumps (the battery correcting itself) aren't counted, and each step's history fades by half once it has seen 20% of SOC go by, so it follows the pack as it ages. The web page's **Battery capacity, measured** section plots the curve against what the battery assumes, and **Download the curve** gives the numbers. Each Park logs the measured capacity and how many steps are in.
 
 ## Range estimate
 
@@ -413,7 +424,7 @@ Most people never need these. Settings marked "default" can also be changed on t
 | Tire pressures | Broadcast 0x385 (OVMS, Leaf DBC); BCM 0x745 service 21 ID 10 (layout unknown, raw reply in Diagnostics); cluster PIDs 0E25–0E28 (py-nissan-leaf-obd-ble), but the 2017 cluster rejects service 22 | Not working yet on the 2017 |
 | Gear (Park detection) | Car CAN 0x421, byte 0 bits 3–5. OVMS | High; the Leaf DBC is unsure 0x421 is on the AZE0 car bus, OVMS uses it there |
 | 12V battery | Group 1 as mV per Battery-Emulator; the older spreadsheet implies ~2% different | Medium. Check with a voltmeter |
-| Current, power, kWh, efficiency | Group 1 bytes 2–5, signed, ÷1024 (py-nissan-leaf-obd-ble; Battery-Emulator calls both group-1 currents unusable on 62 kWh packs), times pack voltage (group 2). The reply's second current (bytes 8–11) is read too, and each trip's connection log compares both with the SOC drop ("trip 31 check: …"). On the 2017 car the energy has come out about 25–30% above the GIDs / SOC drop. Sign confirmed in the car (discharge reads negative, so it's flipped). Scale still to check against Leaf Spy; the GIDs figure in parentheses on the TRIP screen is a cross-check | Medium |
+| Current, power, kWh, efficiency | Group 1 bytes 8–11 (the second current), signed, ÷1024 (py-nissan-leaf-obd-ble "hv_battery_current_2"; Battery-Emulator calls both group-1 currents unusable on 62 kWh packs), times pack voltage (group 2). On the 2017 car it matches the efficiency the owner knows from the dash; the first current (bytes 2–5) reads 1.36× it. 2011–2012 and 2018+ cars not checked | Medium | Sign confirmed in the car (discharge reads negative, so it's flipped). Scale still to check against Leaf Spy; the GIDs figure in parentheses on the TRIP screen is a cross-check | Medium |
 | SOH | Estimate: capacity now ÷ capacity new. Leaf Spy's SOH may differ by a few % | Estimate |
 
 ## Troubleshooting

@@ -167,6 +167,40 @@ static void fixCurrentSign() {
   if (fixed) Serial.printf("[store] corrected energy direction in %u trips\n", (unsigned)fixed);
 }
 
+// Firmware before 6 used the LBC reply's first current value, which reads a
+// steady 1.36x the second (the one used now): 7.14 vs 9.76 Ah and 7.65 vs
+// 10.40 Ah on two drives of the owner's car. Bring those trips' energy and
+// peaks onto the same scale once, and mark them (TRIP_RESCALED). Firmware 5
+// also applied a correction learned from the SOC drop (curK10k), which was
+// wrong: it's undone first.
+static const float C2_PER_C1 = 0.734f;
+static void rescaleOldEnergy() {
+  File f = LittleFS.open(TRIPS, "r+");
+  if (!f) return;
+  const uint32_t n = f.size() / sizeof(TripRec);
+  uint32_t done = 0;
+  for (uint32_t i = 0; i < n; i++) {
+    TripRec r;
+    if (!f.seek(i * sizeof r) || f.read((uint8_t*)&r, sizeof r) != sizeof r) break;
+    if (r.magic != TRIP_MAGIC || r.fw >= 6 || (r.flags & TRIP_RESCALED)) continue;
+    float k = C2_PER_C1;
+    if (r.fw == 5 && r.curK10k) k /= r.curK10k / 10000.0f;     // back to the raw first current, then rescale
+    r.whUsed = (uint32_t)lroundf(r.whUsed * k);
+    r.whIn = (uint32_t)lroundf(r.whIn * k);
+    if (r.peakKw10 != PEAK_NONE) {
+      r.peakKw10 = (int16_t)lroundf(r.peakKw10 * k);
+      r.peakRegenKw10 = (int16_t)lroundf(r.peakRegenKw10 * k);
+    }
+    r.curK10k = 0;
+    r.flags |= TRIP_RESCALED;
+    f.seek(i * sizeof r);
+    f.write((const uint8_t*)&r, sizeof r);
+    done++;
+  }
+  f.close();
+  if (done) Serial.printf("[store] energy of %u older trips put on the current scale\n", (unsigned)done);
+}
+
 bool storageBegin() {
   // Mount; only if that fails, format (first use, or a damaged file system).
   // storageFormatted() lets the event log say so: it erases every trip.
@@ -176,7 +210,7 @@ bool storageBegin() {
     // Power cut while dropping the last trip, after the old file was removed
     // but before the copy was renamed: the copy is the log.
     if (!LittleFS.exists(TRIPS) && LittleFS.exists(TRIPS_TMP)) LittleFS.rename(TRIPS_TMP, TRIPS);
-    migrate(); fixCurrentSign();
+    migrate(); fixCurrentSign(); rescaleOldEnergy();
     count = countFromFile();
   }
   Serial.printf("[store] %s, %u trips, %u/%u KB used\n", ok ? "ready" : "FAILED",

@@ -43,7 +43,7 @@ static void header(const char* title) {
     }
     // Live power next to the heartbeat
     if (fresh(leaf.g2, leaf.g2At) && leaf.packV > 0) {
-      String kw = String((int)lroundf(powerCalKw())) + "kW";
+      String kw = String((int)lroundf(livePowerKw())) + "kW";
       oled.drawStr(128 - 30 - oled.getStrWidth(kw.c_str()), 8, kw.c_str());
     }
   } else {

@@ -51,6 +51,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         p=self.path.split('?')[0]
         if p=='/api/status': return self.j(status)
         if p=='/api/trips': return self.j(trips)
+        if p=='/api/soccurve':   # measured Wh per 1% SOC: less near full, like the owner's pack; measured 25-97%
+            fit={4:209,5:283,6:203,7:156,8:156,9:148}
+            st=[([round(300-1.5*i,1),round((300-1.5*i)/370,4),3.0] if 62<=i<=97 else [None,None,0.0])+[fit.get(i//10)] for i in range(100)]
+            return self.j({'steps':st,'measured':36,'fitted':60,'fitDrives':11,'kwh':22.3,'ah':60.4,'kwhLeft':12.9,'soc':72.0,'bmsAh':52.17,'bmsKwhFull':19.4})
         if p=='/api/time': return self.j({})
         if p=='/api/ble': return self.j([{"name":"OBDII","addr":"aa:bb:cc:dd:ee:ff","rssi":-60,"obd":True}])
         if p=='/api/scan': return self.j([{"ssid":"HomeNet","rssi":-55},{"ssid":"Sonny's iPhone","rssi":-48}])

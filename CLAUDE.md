@@ -31,6 +31,7 @@ Run `make -C test` (and `make -C test ui` after any screen change) before handin
 - `src/net.cpp`: Wi-Fi (home, phone hotspot, optional own network, setup portal), web server and JSON API, CSV export, mDNS.
 - `src/ui_epd.cpp`: CrowPanel e-paper driver and every screen/menu. `src/ui_oled.cpp`: OLED build.
 - `src/metrics.cpp`: the values the main screen's six areas can show.
+- `src/soccurve.cpp`: measured energy per 1% SOC, measured capacity and energy left.
 - `src/settings.cpp`: NVS-backed settings. `src/clock.cpp`: clock sources (DS3231, NTP, browser). `src/evlog.cpp`: per-power-on event log in flash (this and the previous power-on), shown on the web page.
 - `src/config.h`: build-time defaults. `src/shared.h`: shared state (`LeafData leaf`, link state, model-year helpers).
 - `web/*.html`: the pages. `src/web_pages.h` is GENERATED from them by `python3 tools/embed_pages.py`; never edit it by hand.
@@ -58,7 +59,8 @@ Run `make -C test` (and `make -C test ui` after any screen change) before handin
 ## Car facts (2017 AZE0, verified in the owner's car unless marked)
 
 - LBC 0x79B→0x7BB, service 21 groups 01/02/04/61. Generation from group-1 length (0x29 ZE0, 0x2B AZE0, 0x35 ZE1; 0x2C = ZE1 waking, ignored).
-- Current sign flipped (`CURRENT_SIGN -1`, verified). Scale ÷1024: not yet checked against Leaf Spy.
+- Current: group 1 carries two values; the second (p[8..11]) is used (firmware 6+). The first (p[2..5]) reads a steady 1.36× it; the second matches the owner's dash efficiency (~5 mi/kWh on the commute). Sign flipped (`CURRENT_SIGN -1`, verified). ÷1024.
+- The battery's SOC is not linear in energy (drops fast near full, crawls near empty): don't calibrate energy against SOC/GIDs drops. `soccurve.cpp` measures Wh per 1% SOC instead.
 - Gear: broadcast 0x421 is 1 byte (verified). Odometer: broadcast 0x5C5 in miles (verified).
 - Instrument cluster 0x743→0x763 rejects service 22 (`7F 22 11`), so PIDs 0E01 and 0E25–0E28 never work on this car. It answers service 21: ID 19 = odometer in whole km (verified against the dash); IDs 01–03 answer, meaning unknown. Trip meters A/B were not found in 22 0E00–0E4F or 21 01–3F.
 - Not yet confirmed in the car: vehicle speed 0x284 bytes 4–5 (scale self-calibrates from the odometer), tire pressures (0x385 broadcast gave nothing; BCM 0x745 service 21 ID 10 raw reply shown in Diagnostics, layout unknown), anything on 2018+ (ZE1) cars.
@@ -66,5 +68,5 @@ Run `make -C test` (and `make -C test ui` after any screen change) before handin
 ## Open items
 
 - Tire pressures: decode the BCM 21 10 reply (needs the Diagnostics "Tires" line plus Leaf Spy's pressures at the same time).
-- Check the kW scale against Leaf Spy.
+- Build up the measured SOC curve (`/api/soccurve`) and decide whether pack kWh / range should switch from GIDs to it.
 - Confirm wheel speed calibrates ("wheel speed calibrated" in the connection log) and the cluster km odometer is used ("odometer: using the cluster's km reading").

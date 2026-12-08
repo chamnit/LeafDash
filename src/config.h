@@ -93,7 +93,7 @@
 
 // Firmware/decoder version, saved in every trip record. Bump it whenever a
 // decode or calculation changes, so old trips can be corrected on export.
-#define LEAFDASH_FW 5
+#define LEAFDASH_FW 6
 // History: 1 = current sign flipped (energy out/in and peaks swapped; fixed
 //              automatically at boot, see storage.cpp)
 //          2 = sign corrected
@@ -103,4 +103,6 @@
 //          4 = pack voltage estimated for each current reading from the
 //              learned pack resistance (was the last 5 s reading as-is)
 //          5 = current corrected by the factor learned from the SOC drop
-//              (curK10k in the record; 0 before)
+//              (curK10k in the record; 0 before). Wrong: undone in firmware 6
+//          6 = the LBC's second current value (first read 1.36x high); older
+//              trips rescaled once at boot (TRIP_RESCALED)

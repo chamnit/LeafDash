@@ -20,9 +20,6 @@ struct Settings {
   uint8_t dongleType;   // its Bluetooth address type (0 public, 1 random): needed to connect without a scan
   String dongleSvc;     // its serial service UUID, learned on the first connection ("" = look it up)
   float speedK;         // wheel-speed calibration learned from the odometer (metres per raw unit per ms), 0 = not yet
-  float curK;           // battery-current correction learned from the SOC drop (true = read x curK), 0 = not yet (x1)
-  float calAhRead;      // charge (Ah) through the pack by the current reading, since the last curK update
-  float calAhSoc;       // the same by the battery's SOC drop x capacity
   float newPackAh;      // capacity of a new pack, for the SOH estimate
   bool tempF;           // show °F
   uint8_t distUnits;    // 0 = same as the car, 1 = km, 2 = mi (display and export only)

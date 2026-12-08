@@ -5,7 +5,8 @@
 #include <Arduino.h>
 
 enum : uint8_t { ODO_UNKNOWN = 0, ODO_KM = 1, ODO_MI = 2 };
-enum : uint8_t { TRIP_COMPLETE = 0x01, TRIP_CHARGE = 0x02, TRIP_PARKED = 0x04, TRIP_SIGNFIX = 0x08 };
+enum : uint8_t { TRIP_COMPLETE = 0x01, TRIP_CHARGE = 0x02, TRIP_PARKED = 0x04, TRIP_SIGNFIX = 0x08,
+                 TRIP_RESCALED = 0x10 };   // energy recorded with the 1st current value, rescaled at boot (see storage.cpp)
 static const uint32_t ODO_NONE = 0xFFFFFFFFUL;
 
 #pragma pack(push, 1)
@@ -46,7 +47,7 @@ struct TripRec {               // 96 bytes
   uint16_t sohLbc100;          // the battery's own SOH (group 0x61, as Leaf Spy shows), % x 100, 0 if not read
   uint16_t rollS;              // seconds actually rolling (Drive, wheels turning), 0 if not tracked
   uint8_t  edgeKmh;             // rolling speed in the first and last whole mile/km (streets near the ends), km/h, 0 if not measured
-  uint16_t curK10k;            // current correction used for this trip's energy, x 10000 (e.g. 7800 = x0.78), 0 = none (before firmware 5)
+  uint16_t curK10k;            // firmware 5 only: the SOC-based current correction used (x 10000); 0 otherwise. Undone at boot, see storage.cpp
   uint8_t  reserved[2];        // room for future fields without another layout change (zeros)
 };
 #pragma pack(pop)
