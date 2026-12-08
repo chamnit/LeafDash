@@ -343,7 +343,7 @@ function showHealth(){
     fitTxt=' Best fit: '+(sl>=0?'+':'\u2212')+f(Math.abs(sl),Math.abs(sl)<1?2:1)+uu+' '+per[1]+' (R\u00b2 '+f(F.r2,2)+').'}}
   var r3=niceRange(fit?hy.concat([fit[0][1],fit[1][1]]):hy,hView.y=='ah'?.2:.3);
   if(xk=='date')tk=dateTicks(xs);
-  else {tk=[];for(var j=0;j<4;j++){var v=lo+(hi-lo)*j/3;tk.push([v,(xk=='odo'?Math.round(v).toLocaleString():xk=='trip'?'#'+Math.round(v):Math.round(v))+(xk=='out'||xk=='packt'?tUn():'')])}}
+  else {tk=[];for(var j=0;j<4;j++){var v=lo+(hi-lo)*j/3;tk.push([v,(xk=='odo'?Math.round(v).toLocaleString()+' '+du():xk=='trip'?'#'+Math.round(v):Math.round(v))+(xk=='out'||xk=='packt'?tUn():'')])}}
   var xlab=function(p){return xk=='date'?day(p.t.start):xk=='trip'?'Trip '+p.t.id:xk=='odo'?Math.round(p.x).toLocaleString()+' '+du():xk=='out'||xk=='packt'?p.x+tUn():p.x+' '+xd[0].toLowerCase()};
   chart($('healthChart'),{x:xs,y:hy,r:xd[2]&&!fit?2.5:3.5,y0:r3[0],y1:r3[1],yn:r3[2],line:xd[2]&&!fit?hp.map(function(p){return [p.x,p.y]}):null,fit:fit,lineColor:'var(--green)',dot:'var(--green)',op:.6,
     xticks:tk,label:yk[0]+' against '+xd[0].toLowerCase(),yfmt:function(v){return f(v,1)},h:200,tip:function(i){return xlab(hp[i])+': '+f(hy[i],2)+' '+yk[1]}});
