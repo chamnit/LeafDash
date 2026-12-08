@@ -94,6 +94,13 @@
 // Firmware/decoder version, saved in every trip record. Bump it whenever a
 // decode or calculation changes, so old trips can be corrected on export.
 #define LEAFDASH_FW 6
+// Build stamp, shown in MENU -> About and on the web page: the git revision
+// (set by tools/git_rev.py at build time; "+" = uncommitted changes) and
+// when it was compiled.
+#ifndef LEAFDASH_GIT
+#define LEAFDASH_GIT "dev"
+#endif
+#define LEAFDASH_BUILT __DATE__ " " __TIME__
 // History: 1 = current sign flipped (energy out/in and peaks swapped; fixed
 //              automatically at boot, see storage.cpp)
 //          2 = sign corrected

@@ -120,6 +120,7 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 - **Split trip:** in Park, end and save this trip and start a new one right away. It asks first and shows the distance so far
 - **Dongle:** pick a different OBD dongle
 - **Tire positions:** match the pressures to the wheels after a tire rotation
+- **About:** firmware version and the git revision it was built from ("+" means built with uncommitted changes), build date, display chip, free memory and time running. The web page's footer shows the same version
 - **Wi-Fi connection:** shows *home*, *hotspot* or *joining...*; otherwise *connect*. Press OK to look for home Wi-Fi and your phone hotspot right away (and keep looking for the hotspot for 5 minutes, even while driving, until the clock is set). Joining also sets the clock
 - **Setup network:** restart as LeafDash's own Wi-Fi network (**LeafDash-XXXX**), so your phone can join it and open the settings page (see Quick start). Use it when LeafDash isn't on your home Wi-Fi or hotspot. It asks first and saves your trip before restarting (Bluetooth is off in setup). Not while driving
 - **Done**

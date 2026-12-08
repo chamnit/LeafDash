@@ -95,6 +95,7 @@ int main(){
   // setup screen
   check("setup",MODE_SETUP);
   menu=MENU_SETUP; tripLive.active=true; check("setup confirm, trip",MODE_MENU); tripLive.active=false; check("setup confirm",MODE_MENU); tripLive.active=true; menu=MENU_NONE;
+  menu=MENU_ABOUT; check("about",MODE_MENU); snap("about.pbm");
   menu=MENU_SPLIT; check("split confirm",MODE_MENU); snap("split.pbm"); menu=MENU_SETUP; render(MODE_MENU); snap("phone_setup.pbm"); menu=MENU_MAIN; menuSel=ITEM_SPLIT; render(MODE_MENU); snap("menu_end.pbm"); menuSel=ITEM_TZ; settings.tz=TZ_CHOICES[0].posix; render(MODE_MENU); snap("menu_tz.pbm"); menu=MENU_SPLIT; tripLive.distanceKnown=false; check("split confirm, no distance",MODE_MENU); tripLive.distanceKnown=true;
   menu=MENU_MAIN; menuSel=ITEM_WIFI; note("Connecting..."); check("menu note",MODE_MENU); note("No trip running"); check("menu note 2",MODE_MENU); note("Already connected"); check("menu note 3",MODE_MENU);
   for(int z=0;z<TZ_COUNT;z++){ settings.tz=TZ_CHOICES[z].posix; menuSel=ITEM_TZ; check("menu tz",MODE_MENU);} settings.tz="XYZ"; check("menu tz custom",MODE_MENU); menuNote=""; menu=MENU_NONE;

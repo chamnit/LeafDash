@@ -148,6 +148,8 @@ static void sendStatus() {
        ",\"sohLbc\":" + String(leaf.sohLbc, 2) + "}";
   j += ",\"diag\":{\"tpms\":\"" + jsonEscape(diag.tpms) + "\",\"gear\":\"" + jsonEscape(diag.gear) +
        "\",\"odo\":\"" + jsonEscape(diag.odo) + "\",\"speed\":\"" + jsonEscape(diag.speed) + "\",\"err\":\"" + jsonEscape(lastError) + "\"}";
+  j += ",\"fw\":{\"ver\":" + String(LEAFDASH_FW) + ",\"git\":\"" + LEAFDASH_GIT + "\",\"built\":\"" + LEAFDASH_BUILT +
+       "\",\"heapKB\":" + String(ESP.getFreeHeap() / 1024) + ",\"upS\":" + String(millis() / 1000) + "}";
   j += ",\"net\":{\"setup\":" + String(setupMode ? "true" : "false") + ",\"host\":\"" + netHostName() + "\",\"ap\":\"" + jsonEscape(netStatus.apName) +
        "\",\"ip\":\"" + netStatus.ip + "\"}";
   j += ",\"settings\":{\"ssid\":\"" + jsonEscape(settings.ssid) + "\",\"hs\":\"" + jsonEscape(settings.hsSsid) + "\",\"ah\":" + String(settings.newPackAh, 1) +

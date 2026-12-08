@@ -62,4 +62,4 @@ class Print { public:
 struct SerialT { template<class...A> void printf(const char* f,A...a){::printf(f,a...);} } ;
 static SerialT Serial;
 #define radians(d) ((d)*0.017453292519943295f)
-struct EspShim { void restart(){} }; static EspShim ESP;
+struct EspShim { void restart(){} uint32_t getFreeHeap(){return 214000;} }; static EspShim ESP;

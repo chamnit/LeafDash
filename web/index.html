@@ -231,7 +231,8 @@ function showPack(){
   if(S.net&&S.net.host){var hs=document.querySelectorAll('.host');for(var q=0;q<hs.length;q++)hs[q].textContent='http://'+S.net.host+'.local'}
   var t=S.time||{},src={NTP:'the internet',browser:'your phone or computer',RTC:'the clock chip'}[t.source]||t.source,st=S.store||{};
   $('info').textContent=(t.valid?'LeafDash clock: '+day(t.now)+' '+hm(t.now)+', set from '+src+'.':'LeafDash clock not set yet: connect it to Wi-Fi or a hotspot, or keep this page open for a moment.')+
-    (st.totalKB?' Trip log: '+st.trips+' trips, '+Math.round(100*st.usedKB/st.totalKB)+'% full.':'');
+    (st.totalKB?' Trip log: '+st.trips+' trips, '+Math.round(100*st.usedKB/st.totalKB)+'% full.':'')+
+    (S.fw?' Firmware '+S.fw.ver+' ('+S.fw.git+', built '+S.fw.built.replace(/\s+/g,' ').replace(/:\d\d$/,'')+').':'');
   if(S.diag)$('diag').textContent=(S.car?'Car: '+S.car.genName+(S.car.sohLbc>0?', battery SOH '+S.car.sohLbc.toFixed(2)+'%':'')+'\n':'')+
     'Tires: '+(S.diag.tpms||'not read yet')+'\nGear: '+(S.diag.gear||'not read yet')+'\nOdometer: '+(S.diag.odo||'not read yet')+'\nSpeed: '+(S.diag.speed||'not read yet')+(S.diag.err?'\nError: '+S.diag.err:'');
 }

@@ -263,7 +263,7 @@ static bool forceFull = false;
 //   MENU    on-device settings
 //   CHARGE  shown by itself while charging (if turned on)
 enum Mode : uint8_t { MODE_DATA, MODE_SAVED, MODE_STATUS, MODE_PICKER, MODE_SETUP, MODE_MENU, MODE_CHARGE };
-enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_TIRES, MENU_SETUP, MENU_SPLIT, MENU_TREND };
+enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_TIRES, MENU_SETUP, MENU_SPLIT, MENU_TREND, MENU_ABOUT };
 static MenuLevel menu = MENU_NONE;
 static uint8_t menuSel = 0;
 static bool slotEdit = false;              // MENU_SLOTS: turning the rotary changes the selected area
@@ -1029,7 +1029,7 @@ static void drawPicker() {
 //              OK or EXIT keeps it.
 static const char* CARD_NAMES[8] = { "Trip", "Battery", "Cells", "Tires", "Recent trips", "Health trend", "Efficiency", "Link" };
 enum : int { ITEM_SCREENS, ITEM_MAIN, ITEM_TEMP, ITEM_DIST, ITEM_CLOCK, ITEM_TZ, ITEM_DATE, ITEM_CHARGE, ITEM_TREND,
-             ITEM_SPLIT, ITEM_DONGLE, ITEM_TIRES, ITEM_WIFI, ITEM_SETUP, ITEM_DONE, MAIN_ITEMS };
+             ITEM_SPLIT, ITEM_DONGLE, ITEM_TIRES, ITEM_ABOUT, ITEM_WIFI, ITEM_SETUP, ITEM_DONE, MAIN_ITEMS };
 
 // One short line in the menu header for a few seconds after an action
 // ("Trying Wi-Fi...", "Park first").
@@ -1101,6 +1101,7 @@ static void menuItem(int i, String& label, String& value) {
       break;
     }
     case ITEM_SPLIT: label = "Split trip"; value = ">"; break;
+    case ITEM_ABOUT: label = "About"; value = String("v") + LEAFDASH_FW + "  >"; break;
     default: label = "Done"; break;
   }
 }
@@ -1188,6 +1189,29 @@ static void drawSetupConfirm() {
   text(&FreeSans9pt7b, W - 2, 117, "EXIT: cancel", true);
 }
 
+// About: firmware version and build, display chip, memory, time running.
+// "Dec  8 2026 17:40:12" (the compiler's __DATE__ __TIME__) -> "Dec 8 2026 17:40"
+static String builtText() {
+  const char* in = LEAFDASH_BUILT;
+  char out[32]; size_t n = 0;
+  for (size_t i = 0; in[i] && n < sizeof out - 1; i++)
+    if (!(in[i] == ' ' && n && out[n - 1] == ' ')) out[n++] = in[i];   // "Dec  8" -> "Dec 8"
+  if (n > 3) n -= 3;                                                    // drop ":ss"
+  out[n] = 0;
+  return out;
+}
+static void drawAbout() {
+  text(&FreeSansBold9pt7b, 2, 14, "ABOUT");
+  text(&FreeSans9pt7b, W - 2, 14, "EXIT: back", true);
+  logBox(0, 19, W, 1, "[header line]"); cv.drawFastHLine(0, 19, W, 1);
+  const uint32_t up = millis() / 60000;
+  row(38,  2, W - 2, "Firmware", String(LEAFDASH_FW) + ", " + LEAFDASH_GIT);
+  row(58,  2, W - 2, "Built", builtText());
+  row(78,  2, W - 2, "Display", String("CrowPanel, ") + epd::name());
+  row(98,  2, W - 2, "Free memory", String(ESP.getFreeHeap() / 1024) + " KB");
+  row(117, 2, W - 2, "Running", String(up / 60) + " h " + String(up % 60) + " min");
+}
+
 // Split trip: end and save this trip here, a new one starts right away.
 static void drawSplitConfirm() {
   text(&FreeSansBold9pt7b, 2, 14, "SPLIT TRIP");
@@ -1223,6 +1247,7 @@ static void drawMenu() {
   if (menu == MENU_TIRES) { drawTirePositions(); return; }
   if (menu == MENU_SETUP) { drawSetupConfirm(); return; }
   if (menu == MENU_SPLIT) { drawSplitConfirm(); return; }
+  if (menu == MENU_ABOUT) { drawAbout(); return; }
   text(&FreeSansBold9pt7b, 2, 14, menu == MENU_PAGES ? "SCREENS" : menu == MENU_SLOTS ? "MAIN SCREEN" : menu == MENU_TREND ? "HEALTH TREND" : "SETTINGS");
   text(&FreeSans9pt7b, W - 2, 14, noteShowing() ? menuNote : slotEdit ? "turn, then OK" : menu == MENU_SLOTS ? "OK: edit" : "OK: change", true);
   logBox(0, 19, W, 1, "[header line]"); cv.drawFastHLine(0, 19, W, 1);
@@ -1288,6 +1313,7 @@ static void menuActivate() {
       break;
     case ITEM_DONGLE: menu = MENU_NONE; openPicker(); break;
     case ITEM_TIRES: menu = MENU_TIRES; tireCur = 0; tirePick = -1; tireNote = ""; break;
+    case ITEM_ABOUT: menu = MENU_ABOUT; break;
     case ITEM_SPLIT:
       if (!tripLive.active) note("No trip running");
       else if (tripLive.moving) note("Park first");
@@ -1381,6 +1407,7 @@ static void onPress(int pin) {
     else if (pin == KEY_EXIT || pin == KEY_MENU) { menu = MENU_MAIN; menuSel = ITEM_SETUP; }
     return;
   }
+  if (m == MODE_MENU && menu == MENU_ABOUT) { menu = MENU_MAIN; menuSel = ITEM_ABOUT; return; }   // any key: back
   if (m == MODE_MENU && menu == MENU_SPLIT) {
     if (pin == KEY_OK) {
       menu = MENU_NONE;
