@@ -249,7 +249,13 @@ static bool connectDongle(uint32_t timeoutMs) {
   // every command to the dongle is a write and a reply, so this roughly
   // halves the wait on each. Timeout 4 s.
   client->setConnectionParams(12, 24, 0, 400);
-  if (!client->connect(targetAddr)) { lastError = "connect failed"; return false; }
+  // Connect in the background and keep the screen, buttons and web server
+  // running while waiting: a plain connect() froze them for the whole
+  // timeout (5 s per try, twice at power-on when the dongle is asleep).
+  if (!client->connect(targetAddr, true, true)) { lastError = "connect failed"; return false; }
+  const uint32_t t0 = millis();
+  while (!client->isConnected() && millis() - t0 < timeoutMs + 500) { background(); delay(5); }
+  if (!client->isConnected()) { client->cancelConnect(); lastError = "connect failed"; return false; }
   if (!findUartChars()) { lastError = "no UART service"; return false; }
   return true;
 }
@@ -1039,8 +1045,10 @@ void loop() {
   // Bluetooth first: no new Wi-Fi attempts while connecting to the dongle,
   // or in the first 20 s after power-on while looking for it. Wi-Fi and
   // Bluetooth share the radio, and you're usually about to drive off.
+  // Once a full search has found nothing (car off, or board on the desk),
+  // Wi-Fi goes ahead: waiting out the 20 s only delayed it.
   netHoldForBluetooth(linkState == LINK_CONNECT || linkState == LINK_INIT ||
-                      (linkState == LINK_SCAN && !pickerActive && millis() < 20000));
+                      (linkState == LINK_SCAN && !pickerActive && misses == 0 && millis() < 20000));
 
   // Picker open or dongle changed: drop any connection and go back to scanning.
   if ((pickerActive || dongleChanged) && !tripLive.active) {
