@@ -574,6 +574,12 @@ static String normName(const String& in) {
   return s;
 }
 
+// Joining home Wi-Fi straight to its saved access point (no scan). At home
+// that takes 1-5 s; away from home the board took 19 s to report "not there",
+// holding up the hotspot. So it gets 10 s, then the hotspot is tried.
+static bool staDirect = false;
+static const uint32_t DIRECT_TIMEOUT_MS = 10000;
+
 static void startSta(StaTarget t) {
   Serial.printf("[wifi] trying %s (%s)\n", targetName(t),
                 t == STA_HOME && homeCh > 0 && staFails == 0 && notSeen[STA_HOME] == 0 ? "straight to the saved access point" :
@@ -583,11 +589,12 @@ static void startSta(StaTarget t) {
   staTarget = t;
   staStartMs = lastStaAttempt = millis();
   staTrying = true;
+  staDirect = false;
   if (t == STA_HOME && homeCh > 0 && staFails == 0 && notSeen[STA_HOME] == 0) {
     // Joined before, and nothing has failed since: straight to the same access
     // point and channel, no scan. Any failure goes back to scanning first,
     // which also tells quickly when we're away from home.
-    staScanning = false; staBlind = false;
+    staScanning = false; staBlind = false; staDirect = true;
     WiFi.begin(settings.ssid.c_str(), settings.pass.c_str(), homeCh, homeBssid);
     return;
   }
@@ -818,6 +825,7 @@ static void serviceSta(uint32_t now) {
     // (off, or out of range). Give up early so the radio is free for
     // Bluetooth, instead of waiting out the whole timeout.
     else if (st == WL_NO_SSID_AVAIL && now - staStartMs > 7000) { staBlind = true; attemptFailed(now, (int)st); }
+    else if (staDirect && now - staStartMs > DIRECT_TIMEOUT_MS) { staBlind = true; attemptFailed(now, (int)st); }
     else if (now - staStartMs > timeout || st == WL_CONNECT_FAILED) {
       // Seen in the scan but not joined: almost always the password.
       // Not seen and not joined: off, out of range or 5 GHz.
@@ -932,7 +940,11 @@ void netService(bool carActive) {
   if (carActive) {
     if (hotspotWindow) {
       if (netStatus.apOn || ((staTrying || netStatus.staOn) && staTarget != STA_HOTSPOT)) allOff();
-      if (!btHold && !netStatus.staOn && !staTrying && staDue(now, HOTSPOT_RETRY_MOVING_MS)) startSta(STA_HOTSPOT);
+      // Every 30 s, but 3 s after home Wi-Fi failed (pulling away from
+      // home or work): on one drive the hotspot was only tried 30 s after
+      // home failed, so the clock was set 53 s after power-on.
+      const uint32_t every = lastFailed == STA_HOTSPOT ? HOTSPOT_RETRY_MOVING_MS : 3000UL;
+      if (!btHold && !netStatus.staOn && !staTrying && staDue(now, every)) startSta(STA_HOTSPOT);
       serviceSta(now);
       if (serverOn) server.handleClient();
       return;

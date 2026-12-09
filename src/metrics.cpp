@@ -191,11 +191,7 @@ bool metricValue(uint8_t id, String& value, String& unit, String& suffix) {
       float net = (tripLive.whUsed - tripLive.whIn) / 1000.0f;
       if (!tripLive.active || !tripLive.distanceKnown || net < 0.05f) return false;
       value = String(metresTo(tripLive.distanceM) / net, 1);
-      // The same trip by the car's GIDs, in parentheses as on the TRIP card.
-      // The main screen drops it where there's no room (dropParens()).
-      float gk;
-      if (tripGidKwh(gk)) value += " (" + String(metresTo(tripLive.distanceM) / gk, 1) + ")";
-      return true;
+      return true;                       // the GIDs figure is on the TRIP card only
     }
     // Trip energy. Used = out of the pack; Regen = back in; Net = used - regen
     // (what efficiency divides by). Pack kWh at the start - net = pack kWh now,
