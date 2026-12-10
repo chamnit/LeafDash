@@ -32,6 +32,7 @@ static const uint32_t GAP_BRIDGE_MS = 30000;
 // battery's own SOC drop. Logged at Park.
 static double ahUsed = 0, ahC1 = 0, whC1 = 0;   // Ah by the current in use (2nd value), Ah and Wh by the 1st
 static float lastSoc = -1;             // SOC at the previous group-1 reading (for the SOC curve)
+static uint32_t lastOdoOkMs = 0;       // last odometer reading that worked
 static uint32_t stopSince = 0;         // in Drive but not moving (a light, a drive-thru), since
 static bool stopSaved = true;          // saved during this stop already
 
@@ -167,6 +168,7 @@ static bool distanceEstimate(uint32_t& startM, uint32_t& endM) {
 }
 
 static void tripDistanceUpdate();
+static void parkSaved();
 
 // Connection-log line comparing the two current values with the battery's
 // own count: SOC drop x capacity (Ah). Whichever current matches the SOC is
@@ -575,7 +577,7 @@ void tripUpdate() {
     }
 
     // Save once per stop while still in Drive (a light, a drive-thru), after
-    // 5 s standing still. If the car is then switched off without Park, the
+    // 2 s standing still. If the car is then switched off without Park, the
     // trip is already saved up to that stop. Standing still = wheel speed 0
     // if we have it, else the motor's share of the power near zero, else (no
     // accessory readings) all power near zero.
@@ -661,6 +663,7 @@ static void learnSpeedScale() {
 void tripOdometer(bool ok, uint32_t odo, uint8_t units) {
   wantOdo = false;
   lastOdoMs = millis();
+  if (ok) lastOdoOkMs = lastOdoMs;
   if (ok && tripLive.active) {
     const uint32_t m = odoToMetres(odo, units);   // same unit whatever the car shows
     const uint32_t u = odoToMetres(1, units);
@@ -695,16 +698,23 @@ void tripOdometer(bool ok, uint32_t odo, uint8_t units) {
   if (parkSavePending && tripLive.active) {
     parkSavePending = false;
     save("final odometer");
-    tripLive.savedInPark = true;       // now the screen may say "saved"
-    evlog("trip %u: saved at Park (%.1f km, %.2f kWh net)", (unsigned)rec.id,
-          tripLive.distanceKnown ? tripLive.distanceM / 1000.0f : 0.0f, (tripLive.whUsed - tripLive.whIn) / 1000.0f);
-    logCurrentCheck();
-    float ck, ca;
-    if (socCurveCapacity(ck, ca)) evlog("battery measured: %.1f kWh / %.1f Ah usable (%d of 100 SOC steps measured; it reports %.1f Ah)",
-                                       ck, ca, socCurveCoverage(), leaf.ah);
-    else evlog("battery curve: %d of 100 SOC steps measured so far", socCurveCoverage());
+    parkSaved();
   }
 }
+
+// The Park save is complete: the screen may say "saved"; log the trip.
+static void parkSaved() {
+  tripLive.savedInPark = true;
+  evlog("trip %u: saved at Park (%.1f km, %.2f kWh net)", (unsigned)rec.id,
+        tripLive.distanceKnown ? tripLive.distanceM / 1000.0f : 0.0f, (tripLive.whUsed - tripLive.whIn) / 1000.0f);
+  logCurrentCheck();
+  float ck, ca;
+  if (socCurveCapacity(ck, ca)) evlog("battery measured: %.1f kWh / %.1f Ah usable (%d of 100 SOC steps measured; it reports %.1f Ah)",
+                                     ck, ca, socCurveCoverage(), leaf.ah);
+  else evlog("battery curve: %d of 100 SOC steps measured so far", socCurveCoverage());
+}
+
+bool tripParkSaving() { return parkSavePending && tripLive.active; }
 
 bool tripWantsGear() {
   // Standing still in Drive: check more often, so Park is caught (and saved)
@@ -738,9 +748,14 @@ void tripGear(int8_t gear) {
       rec.flags |= TRIP_PARKED;
       learnSpeedScale();
       if (packR > 0) evlog("pack resistance %u milliohm (for the voltage between readings)", (unsigned)lroundf(packR * 1000));
+      // Standing still since an odometer reading (stopped a while, then
+      // Park): the distance can't have changed, so this save is the final
+      // one. Before, the "saved" screen waited for one more reading, which
+      // could take a while.
+      const bool odoSinceStop = stopSince && lastOdoOkMs && (int32_t)(lastOdoOkMs - stopSince) >= 0;
       save("Park");
-      wantOdo = true;
-      parkSavePending = true;
+      if (odoSinceStop) parkSaved();
+      else { wantOdo = true; parkSavePending = true; }
     }
   }
 }

@@ -99,7 +99,7 @@ There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD130
 - **Shifted into Park after driving:** the trip is saved, then the screen changes **once** to **"Trip saved, safe to switch off"** (no numbers). Switch off as soon as you see it.
 - **After that, nothing changes.** E-paper keeps its picture without power, so "Trip saved" stays on the glass while the car is parked, and at the next power-on until live data replaces it.
 - **Shift out of Park** and live data comes back. It's the **same trip**: a stop at a drive-thru or a store with the car left on doesn't start a new one. A trip ends when the car is switched off. To split it yourself, put it in Park and choose **MENU → Split trip**.
-- **Switched off in Drive** (no Park): the trip is still kept. LeafDash saves it each time the car stands still for 5 s, so it's saved up to that stop. You just don't get the "Trip saved" screen. The connection log notes it at the next power-on.
+- **Switched off in Drive** (no Park): the trip is still kept. LeafDash saves it each time the car stands still for 2 s, so it's saved up to that stop. You just don't get the "Trip saved" screen. The connection log notes it at the next power-on.
 - **Any button press** shows the data pages for 30 seconds.
 
 **CrowPanel buttons:**
@@ -137,7 +137,7 @@ Changes save immediately. The same settings are on the setup web page, where the
 | Page | Shows |
 |---|---|
 | LEAF | Six areas you choose (MENU → Main screen): Left upper (big number), Left lower, and Right 1–4. Default: SOC, kWh, then SOH / Hx / Temp / Tires. Choices: pack kWh, SOC, GIDs, range estimate, SOH, Hx, capacity (Ah), pack temperature, tires, cell spread, lowest cell, pack voltage, 12V battery, power, trip distance, trip efficiency, trip efficiency driving only (without heat/A/C and accessories), efficiency since the last charge, trip kWh used (out of the pack), trip regen kWh (back in), trip kWh net (used minus regen), speed, time, date, or blank |
-| TRIP | Current trip (or the last one): distance; kWh (net, and how much came back as regen); efficiency; SOC used; time. Efficiency is distance per net kWh, worked out the same way as Leaf Spy's trip figure. The number in parentheses is the same trip measured with the car's GIDs, a second opinion (see "Efficiency") |
+| TRIP | Current trip (or the last one): distance; kWh (net, and how much came back as regen); efficiency; SOC used, with the energy that SOC range holds by the measured battery curve (once 10 steps are measured, see "Measured battery capacity"); time. Efficiency is distance per net kWh, worked out the same way as Leaf Spy's trip figure. The number in parentheses is the same trip measured with the car's GIDs, a second opinion (see "Efficiency") |
 | BATTERY | Capacity (Ah), SOH and Hx (two decimals, as Leaf Spy shows them), pack voltage, pack temperatures (lowest - highest), 12V battery |
 | CELLS | All 96 cell voltages as bars (cell 1 on the left), scaled from the lowest cell (bottom) to the highest (top), with an arrow under the lowest. Below: lowest (and which cell), highest, average and spread, in mV |
 | TIRES | All four tire pressures on a car outline; flags a tire 3+ psi below the highest |
@@ -298,7 +298,7 @@ A blank cell means it couldn't be read on that trip. Trips logged by older firmw
 SOC at start and end is also kept, for the on-screen trip summary, but isn't exported.
 
 **When it saves.** The car's USB port loses power the instant you switch off, so the trip is saved before that:
-- **Shift into Park:** LeafDash checks the gear selector every 2 s while moving, and every 0.8 s once you've stopped (car CAN message 0x421). Going from Drive or Reverse into Park saves the trip, reads the odometer, saves again, then shows **"Trip saved"**. That takes a few seconds.
+- **Shift into Park:** LeafDash checks the gear selector every 2 s while moving, and every 0.8 s once you've stopped (car CAN message 0x421). Going from Drive or Reverse into Park saves the trip, reads the odometer, saves again, then shows **"Trip saved"**. That takes a few seconds; Wi-Fi waits until it's done, so it doesn't slow it down. If you'd been standing still in Drive and the odometer was read during the stop, the first save is already final and "Trip saved" shows at once.
 - **Stopped in Drive:** once per stop, after standing still for 2 s (a light, a drive-thru, or just before you shift into Park). If you switch off without Park, or before the Park save, the trip is kept up to that stop.
 - **Backup:** every minute while driving, every 2 minutes while parked with the car on.
 - **Car stops answering:** saved at once (the car being switched off, or the dongle link dropping mid-drive).
@@ -441,7 +441,7 @@ Most people never need these. Settings marked "default" can also be changed on t
 - **"Loading data..." doesn't go away:** the battery controller isn't answering. This is normal for a few seconds after power-on; if it stays, the car may be in accessory mode (power pressed without the brake).
 - **`ELM init failed`:** set `DEBUG_RAW 1` and look at which AT command the dongle rejected.
 - **`unknown G1 layout`:** probably a 2018+ Leaf.
-- **"Trip saved" never appears / no distance:** the dongle may not support listen mode (`ATMA`), which reading the gear and odometer needs. The serial log shows `[odo] not seen`. The trip is still saved each time the car stops (power near zero for 5 s), just without the confirmation screen.
+- **"Trip saved" never appears / no distance:** the dongle may not support listen mode (`ATMA`), which reading the gear and odometer needs. The serial log shows `[odo] not seen`. The trip is still saved each time the car stops (standing still for 2 s), just without the confirmation screen.
 - **Tires, gear or odometer not working:** open the trips page and expand **Diagnostics**. It shows the raw replies from the car for each source LeafDash tried (TPMS broadcast, instrument cluster, body control module). Tire sensors only start reporting after ~500 ft of driving.
 - **Hotspot not joining / no date:** the LINK page's Wi-Fi line says why:
   - *hotspot not found*: nothing answered to the hotspot's name. For the very first join, open **Settings → Personal Hotspot** on the iPhone and leave it open until LeafDash joins; after that it finds the hotspot by name. LeafDash only sees 2.4 GHz networks. On iPhone turn on **Settings → Personal Hotspot → Maximize Compatibility**. Also check the hotspot is on and "Allow Others to Join" is enabled. The serial log lists every network it did see.

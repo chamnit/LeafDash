@@ -1047,7 +1047,9 @@ void loop() {
   // Bluetooth share the radio, and you're usually about to drive off.
   // Once a full search has found nothing (car off, or board on the desk),
   // Wi-Fi goes ahead: waiting out the 20 s only delayed it.
-  netHoldForBluetooth(linkState == LINK_CONNECT || linkState == LINK_INIT ||
+  // Also right after Park, until the final save is done: Wi-Fi starting up
+  // then slowed the last odometer reading, so "saved" came late.
+  netHoldForBluetooth(linkState == LINK_CONNECT || linkState == LINK_INIT || tripParkSaving() ||
                       (linkState == LINK_SCAN && !pickerActive && misses == 0 && millis() < 20000));
 
   // Picker open or dongle changed: drop any connection and go back to scanning.

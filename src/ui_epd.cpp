@@ -35,6 +35,7 @@ static inline void logBox(int, int, int, int, const char*) {}
 #include "storage.h"
 #include "clock.h"
 #include "metrics.h"
+#include "soccurve.h"
 
 // =====================================================================
 // Board pins (from Elecrow's spi.h / main.ino)
@@ -532,7 +533,9 @@ static void drawDetail() {
 // Efficiency: distance per net kWh, like Leaf Spy's trip figure; in
 // parentheses, the same from the car's GIDs (its own energy meter, ~80 Wh
 // each), once enough are used to mean something. gidKwh <= 0 = none.
-static void tripRows(bool distOk, float metres, float netKwh, float regenKwh, float gidKwh, float socUsed, uint32_t minutes) {
+// SOC used: with the energy between the start and end SOC by the measured
+// battery curve (the SOC isn't linear in energy), once it has enough steps.
+static void tripRows(bool distOk, float metres, float netKwh, float regenKwh, float gidKwh, float socFrom, float socTo, uint32_t minutes) {
   const float dist = metresTo(metres);
   row(38,  2, W - 2, "Distance",   val(distOk, fmtDist(dist) + " " + distName()));
   row(58,  2, W - 2, "kWh",        String(netKwh, 1) + " net" + (regenKwh >= 0.05f ? ", " + String(regenKwh, 1) + " regen" : String("")));
@@ -543,7 +546,10 @@ static void tripRows(bool distOk, float metres, float netKwh, float regenKwh, fl
     eff += String(" ") + distName() + "/kWh";
   }
   row(78,  2, W - 2, "Efficiency", eff);
-  row(98,  2, W - 2, "SOC used",   String(socUsed, 1) + " %");
+  String soc = String(socFrom - socTo, 1) + " %";
+  float kFrom, kTo;
+  if (socFrom > 0 && socCurveKwhLeft(socFrom, kFrom) && socCurveKwhLeft(socTo, kTo)) soc += " (" + String(kFrom - kTo, 1) + " kWh)";
+  row(98,  2, W - 2, "SOC used",   soc);
   row(117, 2, W - 2, "Time",       String(minutes) + " min");
 }
 
@@ -553,7 +559,7 @@ static void drawTrip() {
     float gk = -1;
     if (!tripGidKwh(gk)) gk = -1;
     tripRows(tripLive.distanceKnown, tripLive.distanceM, (tripLive.whUsed - tripLive.whIn) / 1000.0f, tripLive.whIn / 1000.0f,
-             gk, tripLive.socStart - leaf.socPct, (millis() - tripLive.startMs) / 60000);
+             gk, tripLive.socStart, leaf.socPct, (millis() - tripLive.startMs) / 60000);
     return;
   }
   header("LAST TRIP");
@@ -568,7 +574,7 @@ static void drawTrip() {
   const int gids = last.gidStart && last.gidEnd ? (int)last.gidStart - (int)last.gidEnd : 0;
   tripRows(d, (float)m, ((float)last.whUsed - (float)last.whIn) / 1000.0f, last.whIn / 1000.0f,
            gids >= GID_MIN_USED ? gids * WH_PER_GID / 1000.0f : -1,
-           (last.socStart - (int)last.socEnd) / 100.0f, last.durationS / 60);
+           last.socStart / 100.0f, last.socEnd / 100.0f, last.durationS / 60);
 }
 
 // ---------- CELLS: all 96 cell voltages ----------

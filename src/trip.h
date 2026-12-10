@@ -67,6 +67,7 @@ bool tripWantsSpeed();
 void tripSpeed(bool ok, float raw);
 
 enum : int8_t { GEAR_UNKNOWN = -2, GEAR_REVERSE = -1, GEAR_PARK = 0, GEAR_DRIVE = 1 };
+bool tripParkSaving();             // shifted into Park, final save not done yet
 bool tripWantsGear();
 void tripGear(int8_t gear);
 
