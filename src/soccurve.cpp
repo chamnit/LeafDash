@@ -143,9 +143,24 @@ int socCurveFitDrives() { return fitDrives; }
 // 100 steps, at the voltage of that lowest step). That used to be the lowest
 // step's value carried down flat, but the lowest measured steps are the
 // biggest (about 0.78 Ah each against the car's 0.52), so 38 unmeasured steps
-// added some 10 Ah that nobody had seen. Flat if the car's capacity isn't
-// known yet. Above the highest: flat (only a step or two near full).
+// added some 10 Ah that nobody had seen. With the car off, its capacity as
+// saved with the last trip; flat if there's none. Above the highest: flat (only a step or two near full).
 // False if too few steps are known.
+// The car's capacity in Ah: live, else the last trip's (car off), else 0.
+static float carAh() {
+  if (leaf.ah > 1) return leaf.ah;
+  static uint32_t cachedN = UINT32_MAX;
+  static float cached = 0;
+  const uint32_t n = storageTripCount();
+  if (n != cachedN) {
+    cachedN = n; cached = 0;
+    TripRec r;
+    for (uint32_t i = n; i > 0 && i + 5 > n; i--)            // the last few trips: the newest with a reading
+      if (storageReadTrip(i - 1, r) && r.ah100 > 100) { cached = r.ah100 / 100.0f; break; }
+  }
+  return cached;
+}
+
 static bool filled(float* wh, float* ah, bool* measured) {
   int last = -1; float c;
   for (int i = 0; i < SOC_STEPS; i++) {
@@ -154,8 +169,9 @@ static bool filled(float* wh, float* ah, bool* measured) {
     if (!known && socCurveFitted(i, wh[i])) { ah[i] = wh[i] / fitV; known = true; }
     if (!known) continue;
     if (last < 0) {                                                                     // below the lowest
-      const bool car = leaf.ah > 1 && ah[i] > 0;
-      const float a = car ? leaf.ah / SOC_STEPS : ah[i];
+      const float cap = carAh();
+      const bool car = cap > 1 && ah[i] > 0;
+      const float a = car ? cap / SOC_STEPS : ah[i];
       const float w = car ? a * (wh[i] / ah[i]) : wh[i];
       for (int j = 0; j < i; j++) { wh[j] = w; ah[j] = a; }
     }

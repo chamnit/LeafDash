@@ -157,22 +157,26 @@ int main(){
     socCurveStep(30,w,a,c); const double w30=e(30.5);
     printf("  30-31%%: %.0f Wh per 1%% (true %.0f) %s\n", w, w30, fabs(w-w30)<0.05*w30?"ok":"WRONG");
     if(fabs(w-w30)>=0.05*w30) bad++;
-    // Car's capacity not known yet: unmeasured low steps carry the lowest one down flat.
+    // Below the measured range (under 21%), each 1% counts as the car's own
+    // average: live capacity if the car answers, else the last trip's. The
+    // true curve keeps rising down there, so the totals come out a little low.
+    double meas=0; for(int k=21;k<100;k++) meas+=e(k+0.5);
+    double below=0; for(int k=0;k<21;k++) below+=e(k+0.5);
+    for (float carAhNow : {0.0f, 60.8f}) {
+      leaf.ah=carAhNow;
+      const double perPct=(carAhNow>0?carAhNow:60.0)/100*370;        // car off: the trips saved 60 Ah
+      float kwh,ah; const bool ok=socCurveCapacity(kwh,ah);
+      const double want=(meas+21*perPct)/1000;
+      printf("  capacity, car %s: %.2f kWh from %d of 100 steps (expected %.2f; true 22.50) %s\n", carAhNow>0?"on (60.8 Ah)":"off (last trip 60 Ah)",
+             ok?kwh:0, socCurveCoverage(), want, ok&&fabs(kwh-want)<0.02*want?"ok":"WRONG");
+      if(!(ok&&fabs(kwh-want)<0.02*want)) bad++;
+    }
+    float left; socCurveKwhLeft(50,left); double tl=0; for(int k=21;k<50;k++) tl+=e(k+0.5);
+    const double wantLeft=(tl+21*0.608*370)/1000, trueLeft=(tl+below)/1000;
+    printf("  energy left at 50%%: %.2f kWh (expected %.2f; true %.2f; the SOC x capacity would say %.2f) %s\n", left, wantLeft, trueLeft, 0.5*22.5,
+           fabs(left-wantLeft)<0.03*wantLeft?"ok":"WRONG");
+    if(fabs(left-wantLeft)>=0.03*wantLeft) bad++;
     leaf.ah=0;
-    float kwh,ah; const bool ok=socCurveCapacity(kwh,ah);
-    printf("  measured capacity %.2f kWh from %d of 100 steps (true 22.50; below %d%% filled flat) %s\n", ok?kwh:0, socCurveCoverage(), 21, ok&&fabs(kwh-22.5)<0.03*22.5?"ok":"WRONG");
-    if(!(ok&&fabs(kwh-22.5)<0.03*22.5)) bad++;
-    // Car reports 60.8 Ah (22.5 kWh at 370 V): below the measured range, its
-    // average 0.608 Ah per 1% (225 Wh), not the biggest measured step.
-    { leaf.ah=60.8f; float k2,a2; socCurveCapacity(k2,a2);
-      double meas=0; for(int k=21;k<100;k++) meas+=e(k+0.5);
-      const double want=(meas+21*0.608*370)/1000;
-      printf("  with the car's 60.8 Ah below 21%%: %.2f kWh (expected %.2f; true 22.50) %s\n", k2, want, fabs(k2-want)<0.03*want?"ok":"WRONG");
-      if(fabs(k2-want)>=0.03*want) bad++;
-      leaf.ah=0; }
-    float left; socCurveKwhLeft(50,left); double tl=0; for(int k=0;k<50;k++) tl+=e(k+0.5);
-    printf("  energy left at 50%%: %.2f kWh (true %.2f; the SOC x capacity would say %.2f) %s\n", left, tl/1000, 0.5*22.5, fabs(left-tl/1000)<0.05*tl/1000?"ok":"WRONG");
-    if(fabs(left-tl/1000)>=0.05*tl/1000) bad++;
     // The same drives, seen only as trip records (one total per drive): the first fit per 10% band
     socCurveFitFromTrips(); float f9=0,f3=0; socCurveFitted(95,f9); socCurveFitted(35,f3);
     printf("  fit from %d trip records: 90-100%% %.0f Wh per 1%% (true %.0f), 30-40%% %.0f (true %.0f) %s\n", socCurveFitDrives(), f9, e(95), f3, e(35),
