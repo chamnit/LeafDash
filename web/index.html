@@ -153,7 +153,7 @@ details pre{white-space:pre-wrap;font-size:12px;background:var(--panel);padding:
 <h2>Battery capacity, measured</h2>
 <p class="sub" id="capSub">Measuring how much energy each 1% of the battery's charge really holds.</p>
 <div id="capChart" class="chart"></div>
-<p class="note">Dots: one 1% step of the charge the battery reports, measured one by one (the energy that went out while the charge fell through it). Grey steps: a first fit from your past drives, one value per 10% band, used until the dots fill in. Dashed: what the battery's own figures assume (every 1% the same). For the totals, steps not covered yet are filled in from their neighbours. <a href="/soccurve.csv">Download the curve</a></p>
+<p class="note">Dots: one 1% step of the charge the battery reports, measured one by one (the energy that went out while the charge fell through it). Grey steps: a first fit from your past drives, one value per 10% band, used until the dots fill in. Dashed: what the battery's own figures assume (every 1% the same). For the totals, steps not covered yet are filled in from their neighbours, and below the lowest one with the battery's own average per 1%. <a href="/soccurve.csv">Download the curve</a></p>
 
 <h2>Your data</h2>
 <p class="sub">Every trip, in a spreadsheet file. Times are in your time zone; the raw file is in UTC for scripts.</p>

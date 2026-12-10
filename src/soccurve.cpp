@@ -3,6 +3,7 @@
 #include <math.h>
 #include <algorithm>
 #include "storage.h"
+#include "shared.h"
 
 static const char* FILE_PATH = "/soccurve.bin";
 static const uint32_t MAGIC = 0x31435344;          // "DSC1"
@@ -137,8 +138,14 @@ int socCurveFittedSteps() { int n = 0; float w; for (int i = 0; i < SOC_STEPS; i
 int socCurveFitDrives() { return fitDrives; }
 
 // Every step's Wh and Ah per %: measured ones as measured, else the fit from
-// the trip log; the rest straight lines between the nearest known steps, and
-// flat beyond the last one at each end. False if too few steps are known.
+// the trip log; the rest straight lines between the nearest known steps.
+// Below the lowest known step: the car's own average (its capacity in Ah over
+// 100 steps, at the voltage of that lowest step). That used to be the lowest
+// step's value carried down flat, but the lowest measured steps are the
+// biggest (about 0.78 Ah each against the car's 0.52), so 38 unmeasured steps
+// added some 10 Ah that nobody had seen. Flat if the car's capacity isn't
+// known yet. Above the highest: flat (only a step or two near full).
+// False if too few steps are known.
 static bool filled(float* wh, float* ah, bool* measured) {
   int last = -1; float c;
   for (int i = 0; i < SOC_STEPS; i++) {
@@ -146,7 +153,12 @@ static bool filled(float* wh, float* ah, bool* measured) {
     bool known = measured[i];
     if (!known && socCurveFitted(i, wh[i])) { ah[i] = wh[i] / fitV; known = true; }
     if (!known) continue;
-    if (last < 0) for (int j = 0; j < i; j++) { wh[j] = wh[i]; ah[j] = ah[i]; }          // below the lowest: flat
+    if (last < 0) {                                                                     // below the lowest
+      const bool car = leaf.ah > 1 && ah[i] > 0;
+      const float a = car ? leaf.ah / SOC_STEPS : ah[i];
+      const float w = car ? a * (wh[i] / ah[i]) : wh[i];
+      for (int j = 0; j < i; j++) { wh[j] = w; ah[j] = a; }
+    }
     else for (int j = last + 1; j < i; j++) {                                            // gap: straight line
       const float t = (float)(j - last) / (i - last);
       wh[j] = wh[last] + t * (wh[i] - wh[last]);

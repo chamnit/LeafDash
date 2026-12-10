@@ -157,9 +157,19 @@ int main(){
     socCurveStep(30,w,a,c); const double w30=e(30.5);
     printf("  30-31%%: %.0f Wh per 1%% (true %.0f) %s\n", w, w30, fabs(w-w30)<0.05*w30?"ok":"WRONG");
     if(fabs(w-w30)>=0.05*w30) bad++;
+    // Car's capacity not known yet: unmeasured low steps carry the lowest one down flat.
+    leaf.ah=0;
     float kwh,ah; const bool ok=socCurveCapacity(kwh,ah);
     printf("  measured capacity %.2f kWh from %d of 100 steps (true 22.50; below %d%% filled flat) %s\n", ok?kwh:0, socCurveCoverage(), 21, ok&&fabs(kwh-22.5)<0.03*22.5?"ok":"WRONG");
     if(!(ok&&fabs(kwh-22.5)<0.03*22.5)) bad++;
+    // Car reports 60.8 Ah (22.5 kWh at 370 V): below the measured range, its
+    // average 0.608 Ah per 1% (225 Wh), not the biggest measured step.
+    { leaf.ah=60.8f; float k2,a2; socCurveCapacity(k2,a2);
+      double meas=0; for(int k=21;k<100;k++) meas+=e(k+0.5);
+      const double want=(meas+21*0.608*370)/1000;
+      printf("  with the car's 60.8 Ah below 21%%: %.2f kWh (expected %.2f; true 22.50) %s\n", k2, want, fabs(k2-want)<0.03*want?"ok":"WRONG");
+      if(fabs(k2-want)>=0.03*want) bad++;
+      leaf.ah=0; }
     float left; socCurveKwhLeft(50,left); double tl=0; for(int k=0;k<50;k++) tl+=e(k+0.5);
     printf("  energy left at 50%%: %.2f kWh (true %.2f; the SOC x capacity would say %.2f) %s\n", left, tl/1000, 0.5*22.5, fabs(left-tl/1000)<0.05*tl/1000?"ok":"WRONG");
     if(fabs(left-tl/1000)>=0.05*tl/1000) bad++;
