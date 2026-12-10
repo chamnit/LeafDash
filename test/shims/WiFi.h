@@ -1,6 +1,6 @@
 #pragma once
 #include "Arduino.h"
-typedef int wl_status_t; enum { WL_CONNECTED=3, WL_CONNECT_FAILED=4, WL_NO_SSID_AVAIL=1 }; enum { WIFI_OFF, WIFI_STA, WIFI_AP, WIFI_AP_STA }; enum { WIFI_SCAN_RUNNING=-1, WIFI_SCAN_FAILED=-2 };
+typedef int wl_status_t; enum { WL_CONNECTED=3, WL_CONNECT_FAILED=4, WL_NO_SSID_AVAIL=1, WL_DISCONNECTED=6 }; enum { WIFI_OFF, WIFI_STA, WIFI_AP, WIFI_AP_STA }; enum { WIFI_SCAN_RUNNING=-1, WIFI_SCAN_FAILED=-2 };
 typedef int arduino_event_id_t; enum { ARDUINO_EVENT_WIFI_STA_DISCONNECTED = 1 };
 struct arduino_event_info_t { struct { uint8_t reason; } wifi_sta_disconnected; };
 struct IPAddress { IPAddress(){} IPAddress(uint8_t,uint8_t,uint8_t,uint8_t){} String toString() const { return String("1.2.3.4"); } };

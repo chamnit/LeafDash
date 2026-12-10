@@ -33,6 +33,13 @@ static uint8_t notSeen[3] = {0, 0, 0};   // attempts in a row where the network 
 static volatile uint8_t lastDropReason = 0;   // why the network dropped us (ESP-IDF reason code)
 static bool quickRetry = false;                // dropped while connected: try again in a few seconds
 static bool homeAway = false;
+// When the car last came on (0 = not this power-on). In the car with the
+// clock not set, the phone hotspot is what's wanted: the phone's automation
+// turns it on 10-15 s after the car starts, and home Wi-Fi from the driveway
+// usually failed after its full 20 s, holding the hotspot up.
+static uint32_t carOnAt = 0;
+static uint8_t carTries = 0;                  // Wi-Fi tries since the car came on
+static const uint32_t CAR_HOTSPOT_QUICK_MS = 60000;   // first minute: hotspot tries 3 s apart
 static uint32_t joinedAt = 0;               // when the station connection came up (for the time log)        // home Wi-Fi wasn't in the last scan: we're probably not at home
 
 static const uint32_t STA_RETRY_MS = 120000;   // retry home Wi-Fi every 2 min while parked
@@ -609,9 +616,12 @@ static void staOff();
 // This attempt is over without a connection.
 static void attemptFailed(uint32_t now, int status) {
   const String who = staTarget == STA_HOME ? "home Wi-Fi" : "hotspot";
-  netStatus.result = staBlind ? who + " not found" : who + ": password?";
+  // Status 6 (disconnected) after the timeout: it never got an answer, which
+  // was weak signal (home Wi-Fi from the driveway), not a wrong password.
+  const bool noAnswer = !staBlind && status == WL_DISCONNECTED;
+  netStatus.result = staBlind ? who + " not found" : noAnswer ? who + ": no answer" : who + ": password?";
   evlog("Wi-Fi: couldn't join %s (%s, status %d)", targetName(staTarget),
-        staBlind ? "not seen; 2.4 GHz only" : "seen; check the password", status);
+        staBlind ? "not seen; 2.4 GHz only" : noAnswer ? "no answer; weak signal?" : "seen; check the password", status);
   if (staFails < 255) staFails++;
   lastFailed = staTarget;
   staOff();
@@ -856,7 +866,7 @@ static void allOff() {
 // =====================================================================
 bool netSetupMode() { return setupMode; }
 bool netJoining() { return staTrying; }
-void netCarOn() { hotspotUntil = millis() + HOTSPOT_CAR_MS; }
+void netCarOn() { hotspotUntil = millis() + HOTSPOT_CAR_MS; carOnAt = millis(); if (!carOnAt) carOnAt = 1; carTries = 0; }
 
 // Starts held: netService() runs once before loop() first sets this, and a
 // join started then fought the first dongle connection (and timed out).
@@ -935,7 +945,10 @@ void netService(bool carActive) {
       // Every 30 s, but 3 s after home Wi-Fi failed (pulling away from
       // home or work): on one drive the hotspot was only tried 30 s after
       // home failed, so the clock was set 53 s after power-on.
-      const uint32_t every = lastFailed == STA_HOTSPOT ? HOTSPOT_RETRY_MOVING_MS : 3000UL;
+      // Also 3 s apart in the first minute after the car came on: the phone
+      // turns its hotspot on 10-15 s after the car starts.
+      const bool quick = lastFailed != STA_HOTSPOT || (carOnAt && now - carOnAt < CAR_HOTSPOT_QUICK_MS);
+      const uint32_t every = quick ? 3000UL : HOTSPOT_RETRY_MOVING_MS;
       if (!btHold && !netStatus.staOn && !staTrying && staDue(now, every)) startSta(STA_HOTSPOT);
       serviceSta(now);
       if (serverOn) server.handleClient();
@@ -955,7 +968,11 @@ void netService(bool carActive) {
     // driveway: straight on to the phone hotspot). Failures alternate
     // between the two, so after both have failed, the usual wait applies.
     const bool tryOther = haveHome() && haveHotspot() && lastFailed != STA_NONE && staFails % 2 == 1;
-    const uint32_t retry = quickRetry || tryOther ? 3000UL : hotspotWindow ? HOTSPOT_RETRY_MS : staFails < 4 ? 20000UL : STA_RETRY_MS;
+    // Car on, clock not set: the hotspot first (see carOnAt), home Wi-Fi
+    // every 3rd try; 3 s apart in the first minute.
+    const bool carHotspot = hotspotWindow && carOnAt && haveHotspot();
+    const bool carQuick = carHotspot && now - carOnAt < CAR_HOTSPOT_QUICK_MS;
+    const uint32_t retry = quickRetry || tryOther || carQuick ? 3000UL : hotspotWindow ? HOTSPOT_RETRY_MS : staFails < 4 ? 20000UL : STA_RETRY_MS;
     if (!btHold && !netStatus.staOn && !staTrying && staDue(now, retry)) {
       // Home first; the hotspot if there's no home Wi-Fi or home just failed.
       // Away from home while looking for the hotspot: mostly the hotspot,
@@ -964,8 +981,9 @@ void netService(bool carActive) {
       tries++;
       StaTarget t = (haveHome() && !(lastFailed == STA_HOME && haveHotspot())) ? STA_HOME : STA_HOTSPOT;
       if (lastJoined != STA_NONE && lastFailed != lastJoined) t = lastJoined;   // back on the one we were using (e.g. after a drive)
-      if (quickRetry) { t = staTarget; quickRetry = false; }    // the network we just lost
       if (hotspotWindow && homeAway && tries % 4 != 0) t = STA_HOTSPOT;
+      if (carHotspot) t = (haveHome() && ++carTries % 3 == 0) ? STA_HOME : STA_HOTSPOT;
+      if (quickRetry) { t = staTarget; quickRetry = false; }    // the network we just lost
       startSta(t);
     }
     serviceSta(now);
