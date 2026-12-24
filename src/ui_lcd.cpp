@@ -318,13 +318,14 @@ static void advanceBeat() {
 }
 
 // The line under a page title is also the charge: blue up to the charge (amber
-// or red when low), dark after that, and a red empty end like the dash's gauge.
+// or red when low), hollow after that, and a red empty end like the dash's gauge.
 static void chargeLine(int y) {
-  if (!fresh(leaf.g1, leaf.g1At)) { divider(y + 1); return; }
+  if (!fresh(leaf.g1, leaf.g1At)) { divider(y + 3); return; }
   const int lit = std::max(0, std::min(W, (int)lroundf(leaf.socPct * W / 100))), red = W / 12;
-  fillRect(0, y, W, 3, TRACK);
-  fillRect(0, y, lit, 3, chargeColor());
-  fillRect(0, y, red, 3, RED);
+  fillRect(0, y, W, 5, mix(BLACK, ACCENT, 170));
+  fillRect(0, y + 1, W - 1, 3, BLACK);
+  fillRect(0, y, lit, 5, chargeColor());
+  fillRect(0, y, red, 5, RED);
 }
 
 // Power bar: to the right of the mark out of the battery (80 kW), to the left into it (30 kW).
@@ -379,7 +380,7 @@ static void header(const char* title) {
       powerBar(192, 88, kw);
     } else powerBar(102, 50, kw);
   }
-  chargeLine(HEAD - 3);
+  chargeLine(HEAD - 5);
 }
 
 // Label on the left, value on the right, on baseline y between xl and xr.
