@@ -48,7 +48,7 @@ static void snap(const std::string& name) {
   FILE* o = fopen(("lcd_" + name + (landscape() ? "_landscape" : "_portrait") + ".ppm").c_str(), "wb");
   fprintf(o, "P6\n%d %d\n255\n", W, H);
   for (int i = 0; i < W * H; i++) {
-    const uint16_t c = PALETTE[cv->getBuffer()[i]];
+    const uint16_t c = palette[cv->getBuffer()[i]];
     const uint8_t p[3] = { (uint8_t)((c >> 11) * 255 / 31), (uint8_t)((c >> 5 & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31) };
     fwrite(p, 1, 3, o);
   }
