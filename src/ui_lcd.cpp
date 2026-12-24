@@ -318,12 +318,12 @@ static void advanceBeat() {
 }
 
 // The line under a page title is also the charge: blue up to the charge (amber
-// or red when low), hollow after that, and a red empty end like the dash's gauge.
+// or red when low), outlined dark purple after that, and a red empty end like the dash's gauge.
 static void chargeLine(int y) {
   if (!fresh(leaf.g1, leaf.g1At)) { divider(y + 3); return; }
   const int lit = std::max(0, std::min(W, (int)lroundf(leaf.socPct * W / 100))), red = W / 12;
   fillRect(0, y, W, 5, mix(BLACK, ACCENT, 170));
-  fillRect(0, y + 1, W - 1, 3, BLACK);
+  fillRect(0, y + 1, W - 1, 3, 0x1C1580);                    // the glow around the dash, from the photo
   fillRect(0, y, lit, 5, chargeColor());
   fillRect(0, y, red, 5, RED);
 }
