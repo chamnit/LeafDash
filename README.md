@@ -67,7 +67,7 @@ There are two more builds. One is for a plain **ESP32 dev board + 128x64 I2C OLE
 | `esp32dev` | ESP32-WROOM-32 dev board + 128x64 I2C OLED | ~9,500 trips |
 | `waveshare_c6` | Waveshare ESP32-C6-Touch-LCD-1.47 (1.47" color touch screen). No wiring. **New: not tried on a real board yet** | ~58,000 trips |
 
-**On the Waveshare board:** tap the right side of the screen for the next page, the left side for the previous one. Hold a finger on the screen (or the BOOT button) for 5 seconds for the setup network. Text is in Roboto Condensed ([license](docs/licenses/RobotoCondensed-OFL.txt)). It has the LEAF, TRIP, BATTERY, CELLS and LINK pages, a charging screen and "Trip saved". Choose landscape or portrait (either way up) on the setup page under *Screen direction*. The version without touch (ESP32-C6-LCD-1.47) has different wiring and won't work with this build.
+**On the Waveshare board:** tap the right side of the screen for the next page, the left side for the previous one. Hold a finger on the screen (or the BOOT button) for 5 seconds for the setup network. Text is in Roboto Condensed ([license](docs/licenses/RobotoCondensed-OFL.txt)). The ring on the LEAF page is the charge; each kind of value has its own color. It has the LEAF, TRIP, BATTERY, CELLS and LINK pages, a charging screen and "Trip saved". Choose landscape or portrait (either way up) on the setup page under *Screen direction*. The version without touch (ESP32-C6-LCD-1.47) has different wiring and won't work with this build.
 
 ## Quick start
 

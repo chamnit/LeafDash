@@ -4,7 +4,7 @@
 #   make -C test syntax     every firmware source compiles against the host shims
 #   make -C test sim        trip distance simulation (odometer steps, wheel speed)
 #   make -C test ui         e-paper layout test (needs Adafruit GFX, see below)
-#   make -C test ui-lcd     color LCD layout test, landscape and portrait (same)
+#   make -C test ui-lcd     color LCD layout test, landscape and portrait
 #   make -C test snapshots  README pictures of the e-paper screens
 #   make -C test web        web page screenshots against a mock LeafDash
 #   make -C test readme-web README pictures of the web pages
@@ -53,9 +53,8 @@ ui: $(BUILD)/ui_overlap
 
 # Color LCD (Waveshare C6): lcd/ adds a few stand-ins on top of epd/.
 $(BUILD)/ui_lcd: lcd_layout.cpp $(SRC)/ui_lcd.cpp $(SRC)/metrics.cpp $(SRC)/*.h lcd/*.h | $(BUILD)
-	@test -f "$(GFX_DIR)/Adafruit_GFX.cpp" || { echo "Adafruit GFX not found at '$(GFX_DIR)'. Run 'pio run -e crowpanel213' once, or set GFX_DIR."; exit 1; }
-	$(CXX) -std=gnu++17 -w -DARDUINO=200 -DBOARD_WAVESHARE_C6_147=1 -Ilcd -Iepd -I"$(GFX_DIR)" -I$(SRC) \
-	  -o $@ lcd_layout.cpp "$(GFX_DIR)/Adafruit_GFX.cpp" $(SRC)/metrics.cpp
+	$(CXX) -std=gnu++17 -O1 -w -DARDUINO=200 -DBOARD_WAVESHARE_C6_147=1 -Ilcd -Iepd -I$(SRC) \
+	  -o $@ lcd_layout.cpp $(SRC)/metrics.cpp
 
 ui-lcd: $(BUILD)/ui_lcd
 	cd $(BUILD) && ./ui_lcd

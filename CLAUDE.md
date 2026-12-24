@@ -16,7 +16,7 @@ python3 tools/release.py             # all boards -> release/*-full.bin (at 0x0)
 
 make -C test                         # sources compile against host shims + distance simulation
 make -C test ui                      # e-paper layout test (overlaps/clipping); needs .pio libdeps (run pio once)
-make -C test ui-lcd                  # color LCD layout test, landscape and portrait; same needs
+make -C test ui-lcd                  # color LCD layout test, landscape and portrait (no downloads needed)
 make -C test web                     # screenshot the pages against a mock (Playwright)
 make -C test snapshots               # README pictures of the e-paper screens -> docs/images/screen_*.png
 make -C test readme-web              # README pictures of the web pages -> docs/images/web_*.png

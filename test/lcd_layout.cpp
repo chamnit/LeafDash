@@ -26,6 +26,9 @@ bool tripDrivingKwh(float& k) { k = 9.9f; return true; }
 bool tripGidKwh(float& k) { k = 11.2f; return true; }
 bool socCurveKwhLeft(float s, float& k) { k = s * 0.24f; return true; }
 
+static uint16_t picture[320 * 172];
+void testStrip(const uint16_t* px, int top, int rows, int w) { memcpy(picture + top * w, px, rows * w * 2); }
+
 static int problems = 0;
 static std::set<std::string> seen;
 static void problem(const std::string& s) { if (seen.insert(s).second) { printf("%s\n", s.c_str()); problems++; } }
@@ -35,11 +38,21 @@ static void check(const std::string& what, Mode m) {
   const std::string name = std::string(landscape() ? "landscape " : "portrait ") + what;
   g_boxes.clear(); g_cutText.clear(); render(m);
   if (!g_cutText.empty() && g_cutText.rfind("OBDII-VEE", 0) != 0) problem(name + " CUT OFF '" + g_cutText + "'");
+  // Text may sit fully inside a "... box]" (tile, ring), not across its edge.
+  auto holds = [](const Box& o, const Box& b) { return o.s.size() > 4 && o.s.compare(o.s.size() - 4, 4, "box]") == 0 &&
+    b.x >= o.x && b.y >= o.y && b.x + b.w <= o.x + o.w && b.y + b.h <= o.y + o.h; };
   for (size_t i = 0; i < g_boxes.size(); i++) {
     const Box& a = g_boxes[i];
     if (a.x < 0 || a.y < 0 || a.x + a.w > W || a.y + a.h > H) problem(name + " OFF-SCREEN '" + a.s + "'");
     for (size_t j = i + 1; j < g_boxes.size(); j++) {
       const Box& b = g_boxes[j];
+      if (holds(a, b) || holds(b, a)) continue;
+      if (a.s == "[ring box]" || b.s == "[ring box]") {      // round, and open at the bottom
+        const Box &o = a.s == "[ring box]" ? a : b, &t = a.s == "[ring box]" ? b : a;
+        const int r = o.w / 2, cx = o.x + r, cy = o.y + r;
+        const int dx = std::max(0, std::max(t.x - cx, cx - (t.x + t.w))), dy = std::max(0, std::max(t.y - cy, cy - (t.y + t.h)));
+        if (dx * dx + dy * dy > r * r || dy > r * 7 / 10 && t.y > cy) continue;
+      }
       if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) problem(name + " OVERLAP '" + a.s + "' x '" + b.s + "'");
     }
   }
@@ -48,13 +61,13 @@ static void snap(const std::string& name) {
   FILE* o = fopen(("lcd_" + name + (landscape() ? "_landscape" : "_portrait") + ".ppm").c_str(), "wb");
   fprintf(o, "P6\n%d %d\n255\n", W, H);
   for (int i = 0; i < W * H; i++) {
-    const uint16_t c = palette[cv->getBuffer()[i]];
+    const uint16_t c = picture[i];
     const uint8_t p[3] = { (uint8_t)((c >> 11) * 255 / 31), (uint8_t)((c >> 5 & 63) * 255 / 63), (uint8_t)((c & 31) * 255 / 31) };
     fwrite(p, 1, 3, o);
   }
   fclose(o);
 }
-static void live(float kw, bool worst) {
+static void setLive(float kw, bool worst) {
   leaf.g1 = leaf.g2 = leaf.g4 = true; leaf.g1At = leaf.g2At = leaf.g4At = leaf.gidsAt = leaf.tpmsAt = leaf.outsideAt = leaf.accAt = millis();
   linkState = LINK_RUN; leaf.packV = worst ? 398.6 : 378.2; leaf.currentA = kw * 1000 / leaf.packV; leaf.tpms = true;
   leaf.socPct = worst ? 100 : 72.4; leaf.sohPct = worst ? 100 : 93.4; leaf.hxPct = worst ? 105.27 : 95.1; leaf.ah = worst ? 115.33 : 73.6;
@@ -74,9 +87,9 @@ static void touchAt(int x, int y) {        // where a tap at screen x, y arrives
   const uint8_t d[6] = { 0, 1, (uint8_t)(rx >> 8), (uint8_t)rx, (uint8_t)(ry >> 8), (uint8_t)ry };
   memcpy(g_touch, d, 6);
   lcd::touchEvent = true;
-  for (int i = 0; i < 3; i++) uiService();   // short: the test clock jumps 10 ms every time it is read
+  for (int i = 0; i < 30; i++) uiService();
   memset(g_touch, 0, 6);
-  for (int i = 0; i < 60; i++) uiService();
+  for (int i = 0; i < 300; i++) uiService();
 }
 
 int main() {
@@ -95,15 +108,15 @@ int main() {
       tripLive.distanceM = worst ? 188.4f * 1609.3f : 12.4f * 1609.3f; tripLive.whUsed = worst ? 48500 : 3900; tripLive.whIn = 650; tripLive.socStart = worst ? 100 : 84.1f;
       const std::string w = worst ? " (worst)" : "";
       for (float kw : { 18.2f, -45.0f, 120.0f }) for (int p = 0; p < PAGE_COUNT; p++) {
-        live(kw, worst); page = p; check(pages[p] + w, MODE_DATA);
+        setLive(kw, worst); page = p; check(pages[p] + w, MODE_DATA);
         if (!worst && kw == 18.2f && rot < 2) snap(pages[p]);
       }
       if (worst) for (int s = 0; s < 6; s++) for (int m = 0; m < M_COUNT; m++) {
-        page = PAGE_MAIN; memcpy(settings.slots, def, 6); settings.slots[s] = m; live(120, true);
+        page = PAGE_MAIN; memcpy(settings.slots, def, 6); settings.slots[s] = m; setLive(120, true);
         check(std::string("main slot ") + slotName(s) + " = " + metricName(m), MODE_DATA);
       }
       memcpy(settings.slots, def, 6);
-      chargeLive.kw = worst ? 146.8f : 6.4f; chargeLive.whAdded = 27800; live(-6.4f, worst);
+      chargeLive.kw = worst ? 146.8f : 6.4f; chargeLive.whAdded = 27800; setLive(-6.4f, worst);
       check("charge" + w, MODE_CHARGE); if (!worst && rot < 2) snap("charging");
       check("saved", MODE_SAVED);       if (!worst && rot < 2) snap("saved");
       netStatus.apName = worst ? "My Very Long Leaf Name12" : "LeafDash-1A2B";
@@ -114,10 +127,10 @@ int main() {
         for (int p = 0; p < PAGE_COUNT; p++) { page = p; check(std::string(pages[p]) + " no data", MODE_DATA); }
       }
     }
-    tripLive.active = false; HAVE_TRIP = true; page = PAGE_TRIP; live(0, true); check("last trip", MODE_DATA);
+    tripLive.active = false; HAVE_TRIP = true; page = PAGE_TRIP; setLive(0, true); check("last trip", MODE_DATA);
     HAVE_TRIP = false; check("no trips", MODE_DATA); HAVE_TRIP = true;
     // Taps: right = next page, left = previous, in every direction.
-    tripLive.active = true; page = PAGE_MAIN; live(10, false);
+    tripLive.active = true; page = PAGE_MAIN; setLive(10, false);
     touchAt(W - 20, H / 2); if (page != PAGE_TRIP) problem("tap right didn't go to the next page, direction " + std::to_string(rot));
     touchAt(10, H / 2);     if (page != PAGE_MAIN) problem("tap left didn't go back, direction " + std::to_string(rot));
   }
