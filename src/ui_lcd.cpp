@@ -12,7 +12,6 @@
 #include "shared.h"
 #include <SPI.h>
 #include <Wire.h>
-#include <math.h>
 #include "trip.h"
 #include "net.h"
 #include "units.h"
@@ -229,39 +228,6 @@ static void box(int x, int y, int w, int h, int r, Color c) {
   }
 }
 
-// Direction of a point: 0..4095 for a full turn, clockwise from the right.
-static int angleOf(int dx, int dy) {
-  const int ax = abs(dx), ay = abs(dy);
-  if (!ax && !ay) return 0;
-  const int z = std::min(ax, ay) * 1024 / std::max(ax, ay);
-  int a = z * (634 - (125 * z / 1024) * z / 1024) / 1024;    // good to about 0.3 degrees
-  if (ay > ax) a = 1024 - a;
-  if (dx < 0) a = 2048 - a;
-  return (dy < 0 ? 4096 - a : a) & 4095;
-}
-// Gauge ring in segments, open at the bottom (three quarters of a turn), like the
-// dash's charge gauge: lit part white on the outside, fading inward.
-// level = 0..256 lights it up to there. redEnd marks the empty end in red.
-static void ring(int cx, int cy, int r, int thick, int level, Color c, bool redEnd = false, int segments = 12) {
-  noteBox(cx - r, cy - r, 2 * r + 1, 2 * r + 1, "[ring box]");
-  const Color far = c == ACCENT ? DEEP : mix(BLACK, c, 130);
-  const int lit = level * 3072 / 256, r16 = r * 16, in16 = (r - thick) * 16, seg = 3072 / segments, px = 652 / r;   // px = one pixel along the ring
-  for (int j = std::max(cy - r, stripTop); j <= std::min(cy + r, stripEnd - 1); j++)
-    for (int i = cx - r; i <= cx + r; i++) {
-      const int dx = i - cx, dy = j - cy, d2 = dx * dx + dy * dy;
-      if (d2 > (r + 1) * (r + 1) || d2 < (r - thick - 1) * (r - thick - 1)) continue;
-      const int along = (angleOf(dx, dy) - 1536) & 4095;     // from the lower left, clockwise
-      if (along > 3072) continue;
-      const int d16 = root(d2 * 256), m = along % seg, toGap = std::min(m, seg - m);
-      Color k = along >= lit ? TRACK : mix(far, c, (d16 - in16) * 256 / ((thick - 2) * 16));
-      if (along < lit || (redEnd && along < seg)) {          // outer edge, 3 pixels
-        const int edge = std::max(0, std::min(256, (d16 - r16 + 48) * 16));
-        k = mix(k, redEnd && along < seg ? RED : WHITE, edge);
-      }
-      const int a = std::max(0, std::min(255, std::min((r16 - d16 + 8) * 16, (d16 - in16 + 8) * 16)));
-      dot(i, j, k, a * std::max(0, std::min(256, (toGap - px) * 256 / px)) / 256);
-    }
-}
 // Thick line with round ends.
 static void line(int x0, int y0, int x1, int y1, int r, Color c) {
   const int dx = x1 - x0, dy = y1 - y0, len2 = dx * dx + dy * dy;
@@ -324,23 +290,24 @@ static void textAt(int cx, int y, const String& s, Font big, int room, Color col
 static void centered(int y, const String& s, Font big, Color color = WHITE) { textAt(W / 2, y, s, big, W - 8, color); }
 
 // A device or network name: on two lines if it's too long for one.
-static void centeredName(int y, const String& s, Font big) {
+static void centeredName(int y, const String& s, Font big, int cx = 0, int room = 0) {
+  if (!room) { cx = W / 2; room = W - 24; }
   const int len = s.length();
-  if (textWidth(SMALL, s) <= W - 24) { textAt(W / 2, y, s, big, W - 24); return; }
+  if (textWidth(SMALL, s) <= room) { textAt(cx, y, s, big, room); return; }
   int cut = 0;                             // last space that leaves a first line that fits
-  for (int i = 1; i < len; i++) if (s[i] == ' ' && textWidth(SMALL, s.substring(0, i)) <= W - 24) cut = i;
+  for (int i = 1; i < len; i++) if (s[i] == ' ' && textWidth(SMALL, s.substring(0, i)) <= room) cut = i;
   int skip = 1;
   if (!cut) { cut = len / 2; skip = 0; }
-  textAt(W / 2, y - 9, s.substring(0, cut), SMALL, W - 24);
-  textAt(W / 2, y + 9, s.substring(cut + skip, len), SMALL, W - 24);
+  textAt(cx, y - 9, s.substring(0, cut), SMALL, room);
+  textAt(cx, y + 9, s.substring(cut + skip, len), SMALL, room);
 }
 
 // =====================================================================
 // Building blocks
 // =====================================================================
-// The slim edge on the left of each tile (setup page: Accent color).
+// The thin lines between values (setup page: Accent color).
 static Color accent() {
-  static const Color C[ACCENT_COLORS] = { WHITE, ACCENT, INDIGO, 0x89FE05, AMBER, RED, TILE };   // the last one = none
+  static const Color C[ACCENT_COLORS] = { WHITE, ACCENT, INDIGO, 0x89FE05, AMBER, RED, BLACK };   // the last one = none
   return C[settings.accent < ACCENT_COLORS ? settings.accent : 0];
 }
 static void panel(int x, int y, int w, int h) {
@@ -354,44 +321,94 @@ static void divider(int y) {
 }
 
 static const int HEAD = 24;                // page title height
+static const int EDGE = 6;                 // screen edge to content
 struct Line { const char* label; String value; Color color = WHITE; };
-static const int PAD = 10;                 // tile edge to text
 
-// Label and value side by side on one line, or (stacked) one above the other.
-static int valueRoom(int w, const Line& l, bool stacked) { return w - 2 * PAD - (stacked ? 0 : textWidth(LABEL, l.label) + 6); }
-static void tile(int x, int y, int w, int h, const Line& l, bool stacked, Font big) {
-  panel(x, y, w, h);
-  const int room = valueRoom(w, l, stacked);
-  Font f = fitFont(big, l.value, room);
-  const String v = fitText(f, l.value, room);
-  if (stacked) {                           // both lines as one block, centered in the tile
-    const int block = capHeight(LABEL) + 9 + capHeight(f), top = y + (h - block) / 2;
-    text(LABEL, x + PAD, top + capHeight(LABEL), fitText(LABEL, l.label, w - PAD - 4), GREY);
-    text(f, x + PAD, top + block, v, l.color);
-  } else {                                 // same baseline
-    const int base = y + (h + capHeight(f)) / 2;
-    text(LABEL, x + PAD, base, l.label, GREY);
-    text(f, x + w - PAD - textWidth(f, v), base, v, l.color);
-  }
+// Every page is split by the golden ratio (1.618), and the larger part again:
+// main number, graphic, small values. Landscape also splits left from right.
+static int golden(int n) { return (n * 618 + 500) / 1000; }                // the larger part of n
+struct Zones { int graphic, values; };     // rows where these start; the main number is above them
+static Zones zones(int top) {
+  const int upper = golden(H - top);
+  return { top + golden(upper), top + upper };
 }
-// A group of tiles in `cols` columns from x, y to the bottom right corner. All
-// values get the same text size; only one that is far too long shrinks alone.
-static void tiles(const Line* l, int n, int x, int y, int cols, bool stacked) {
-  const int gap = 4, rows = (n + cols - 1) / cols, h = (H - 2 - y - gap * (rows - 1)) / rows, w = (W - 3 - x - gap * (cols - 1)) / cols;
+static int splitX() { return golden(W); }  // landscape: where the right-hand part starts (198)
+
+// One value with its label above it, a thin accent line in front.
+static const int BLOCK_GAP = 9;
+static void item(int x, int base, int room, const Line& l, Font f) {
+  const int top = base - capHeight(f) - BLOCK_GAP - capHeight(LABEL);
+  fillRect(x, top - 1, 2, base - top + 2, accent());
+  text(LABEL, x + 9, top + capHeight(LABEL), fitText(LABEL, l.label, room), GREY);
+  Font g = fitFont(f, l.value, room);
+  text(g, x + 9, base, fitText(g, l.value, room), l.color);
+}
+
+// The small values, from row y to the bottom, in `cols` columns. One column
+// puts label and value on one line. All values get the same text size; only one
+// that is far too long shrinks alone.
+static void columns(const Line* l, int n, int y, int cols) {
+  const int rows = (n + cols - 1) / cols, h = (H - 3 - y) / rows;
+  auto left = [&](int c) {                 // in landscape the last of 2 or 3 columns starts at the golden split
+    if (landscape() && cols < 4 && c < cols) return EDGE + c * (splitX() - EDGE) / (cols - 1);
+    return EDGE + c * (W - 2 * EDGE) / cols;
+  };
+  auto roomFor = [&](int i) { return cols == 1 ? W - 2 * EDGE - 17 - textWidth(LABEL, l[i].label) : left(i % cols + 1) - left(i % cols) - 12; };
   Font f = MEDIUM;
   for (int i = 0; i < n; i++) if (l[i].label) {
-    Font g = fitFont(MEDIUM, l[i].value, valueRoom(w, l[i], stacked));
+    Font g = fitFont(MEDIUM, l[i].value, roomFor(i));
     if (capHeight(g) < capHeight(f)) f = capHeight(g) < capHeight(MID) ? MID : g;
   }
   for (int i = 0; i < n; i++) if (l[i].label) {
-    const bool wide = i == n - 1 && cols == 2 && (n & 1);    // odd one out: full width
-    tile(x + i % cols * (w + gap), y + i / cols * (h + gap), wide ? W - 3 - x : w, h, l[i], stacked, f);
+    const int top = y + i / cols * h, x = left(i % cols);
+    if (cols > 1) { item(x, top + (h + capHeight(LABEL) + BLOCK_GAP + capHeight(f)) / 2, roomFor(i), l[i], f); continue; }
+    const int base = top + (h + capHeight(f)) / 2;
+    Font g = fitFont(f, l[i].value, roomFor(i));
+    const String v = fitText(g, l[i].value, roomFor(i));
+    fillRect(x, base - capHeight(f) - 2, 2, capHeight(f) + 4, accent());
+    text(LABEL, x + 9, base, l[i].label, GREY);
+    text(g, W - EDGE - textWidth(g, v), base, v, l[i].color);
   }
 }
-// Beside the ring in landscape, two by two under it in portrait.
-static void ringTiles(const Line* l, int n, int y) {
-  if (landscape()) tiles(l, n, 164, HEAD + 4, 1, false); else tiles(l, n, 3, y, 2, true);
+
+// The number that matters most, its partner to the right (landscape) or under it.
+static void hero(int top, const String& value, const String& unit, const String& label2, const String& value2) {
+  const int h = zones(top).graphic - top, room = (landscape() ? splitX() : W) - 2 * EDGE;
+  const int base = top + ((landscape() ? h : golden(h)) + capHeight(GIANT)) / 2;
+  Font f = fitFont(GIANT, value, unit.length() ? room - 6 - textWidth(LABEL, unit) : room);
+  text(f, EDGE, base, value);
+  const int left = room - textWidth(f, value) - 6;
+  Font u = fitFont(MEDIUM, unit, left);
+  if (unit.length() && textWidth(u, unit) <= left) text(u, EDGE + textWidth(f, value) + 6, base, unit, GREY);
+  if (!value2.length()) return;
+  if (landscape()) { item(splitX(), base, W - EDGE - splitX() - 9, { label2.c_str(), value2 }, LARGE); return; }
+  const int base2 = top + golden(h) + (h - golden(h) + capHeight(MEDIUM)) / 2 - 2, room2 = W - 2 * EDGE - 8 - textWidth(LABEL, label2);
+  Font g = fitFont(MEDIUM, value2, room2);
+  text(LABEL, EDGE, base2, label2, GREY);
+  text(g, W - EDGE - textWidth(g, value2), base2, value2);
 }
+
+// 12 segments like the dash's charge gauge: white on top, fading down.
+// level = 0..256. redEnd marks the empty end in red.
+// Each of the 12 is a golden rectangle: lying in landscape, upright in portrait.
+static int barH() { return landscape() ? 15 : 18; }
+static void levelBar(int y, int level, Color c, bool redEnd, int segments = 12) {
+  const int w = W - 2 * EDGE, lit = level * w / 256;
+  const int BAR_H = barH();
+  const Color low = c == ACCENT ? DEEP : mix(BLACK, c, 130);
+  noteBox(EDGE, y, w, BAR_H, "[bar]");
+  for (int i = 0; i < w; i++) {
+    const int seg = i * segments / w;
+    if ((i + 2) * segments / w != seg && seg < segments - 1) continue;       // 2 pixel gap
+    for (int j = 0; j < BAR_H; j++) {
+      Color k = i < lit ? mix(c, low, j * 256 / BAR_H) : TRACK;
+      if (j < 3 && redEnd && !seg) k = RED; else if (j < 3 && i < lit) k = WHITE;
+      dot(EDGE + i, y + j, k, 255);
+    }
+  }
+}
+
+static void levelBarIn(const Zones& z, int level, Color c, bool redEnd) { levelBar((z.graphic + z.values - barH()) / 2, level, c, redEnd); }
 
 // Lights up with each fresh reading; amber when the car or dongle is silent.
 static bool live() { return leaf.g1 && millis() - leaf.g1At < 5000 && linkState == LINK_RUN; }
@@ -412,32 +429,27 @@ static void header(const char* title) {
   if (!live()) text(LABEL, W - 22 - textWidth(LABEL, silentText()), 17, silentText(), AMBER);
 }
 
-// Power: out of the battery to the right, into it to the left.
-static void powerTile(int x, int y, int w, int h) {
+// Power as a row of circles like the dash's power meter: 4 for regen (7.5 kW
+// each), one for zero, 9 for power (9 kW each). The white dot shows where it is.
+static void powerStrip(int y) {            // y = middle of the circles
   const bool ok = fresh(leaf.g2, leaf.g2At) && leaf.packV > 0 && fresh(leaf.g1, leaf.g1At);
   const float kw = ok ? livePowerKw() : 0;
-  panel(x, y, w, h);
-  const int base = y + 9 + capHeight(MEDIUM);
-  text(LABEL, x + PAD, base, kw < 0 ? "Regen" : "Power", GREY);
   const String v = ok ? String((int)lroundf(fabsf(kw))) + " kW" : String("--");
-  text(MEDIUM, x + w - PAD - textWidth(MEDIUM, v), base, v, kw < 0 ? ACCENT : WHITE);
-  // A row of circles like the dash's power meter: 4 for regen (7.5 kW each), one
-  // for zero, 9 for power (9 kW each). The white dot shows where it is now.
-  const int pitch = (w - 20) / 13, x0 = x + (w - pitch * 13) / 2, cy = y + h - 10;
+  const char* label = kw < 0 ? "Regen" : "Power";
+  // Landscape: figures right of the golden split. Portrait: above the circles.
+  const int tx = landscape() ? splitX() + 9 : EDGE, r = 5, w = (landscape() ? splitX() : W) - 2 * EDGE;
+  Font f = fitFont(MEDIUM, "120 kW", W - EDGE - tx - textWidth(LABEL, "Power") - 6);       // same size at any power
+  const int base = landscape() ? y + capHeight(f) / 2 : y - 13;
+  text(LABEL, tx, base, label, GREY);
+  text(f, W - EDGE - textWidth(f, v), base, v, kw < 0 ? ACCENT : WHITE);
+  const int pitch = (w - 2 * r - 1) / 13, x0 = EDGE + r;
   const int at = kw > 0 ? std::min(13, 4 + (int)lroundf(kw / 9)) : std::max(0, 4 - (int)lroundf(-kw / 7.5f));
+  noteBox(x0 - r, y - r, pitch * 13 + 2 * r + 1, 2 * r + 1, "[power]");
   for (int i = 0; i < 14; i++) {
-    disc(x0 + i * pitch, cy, 5, ACCENT);
-    disc(x0 + i * pitch, cy, 4, TILE);
-    if (ok && i == at) disc(x0 + i * pitch, cy, 2, WHITE);
+    disc(x0 + i * pitch, y, r, i == 4 ? WHITE : i < 4 ? DEEP : ACCENT);      // white circle = zero
+    disc(x0 + i * pitch, y, r - 1, BLACK);
+    if (ok && i == at) disc(x0 + i * pitch, y, r - 2, WHITE);
   }
-}
-
-// Number in the middle of a ring, what it is underneath, one more line in the gap.
-static void ringText(int cx, int cy, int r, const String& big, const String& unit, const String& below) {
-  Font f = fitFont(r > 72 ? GIANT : BIG, big, r * 2 - 48);
-  text(f, cx - textWidth(f, big) / 2, cy + capHeight(f) / 2 - 5, big);
-  textAt(cx, cy + capHeight(r > 72 ? GIANT : BIG) / 2 + 17, unit, LABEL, r + 20, GREY);
-  if (below.length()) textAt(cx, cy + r - 3, below, MEDIUM, r + 14);
 }
 
 // =====================================================================
@@ -456,81 +468,104 @@ static void stepPage(int dir) {            // skips pages turned off in settings
 
 static int socLevel() { return fresh(leaf.g1, leaf.g1At) ? std::max(0, std::min(256, (int)lroundf(leaf.socPct * 2.56f))) : 0; }
 
-// The ring is always the charge. The six areas are the ones picked in
-// settings: two inside the ring, four tiles.
+// The bar is always the charge. The six areas are the ones picked in settings.
 static void drawMain() {
-  const int cx = landscape() ? 84 : W / 2, cy = landscape() ? 88 : 86, r = 80;
-  ring(cx, cy, r, 15, socLevel(), chargeColor(), true);
-  heartbeat(10, 10);
-  if (!live()) text(LABEL, 20, 15, String(silentText()).substring(0, 4), AMBER);
-  String v, unit, suffix, small;
+  String v, unit, suffix, v2, label2;
   uint8_t id = settings.slots[SLOT_SMALL];
   if (id != M_BLANK) {
-    metricValue(id, v, unit, suffix);
-    small = v + (unit.length() ? " " + unit : String(""));
+    metricValue(id, v2, unit, suffix);
+    label2 = metricShort(id);
+    if (unit.length() && label2 != unit.c_str()) v2 += " " + unit;
   }
   id = settings.slots[SLOT_BIG];
   if (id != M_BLANK) metricValue(id, v, unit, suffix); else { v = ""; unit = ""; }
-  ringText(cx, cy, r, v, id == M_SOC ? String("% charge") : unit.length() ? unit : String(metricShort(id)), small);
-
+  if (!unit.length() && id != M_BLANK) unit = metricShort(id);
+  const Zones z = zones(0);
+  hero(0, v, unit, label2, v2);
+  heartbeat(W - 7, 7);
+  if (!live()) text(LABEL, W - 15 - textWidth(LABEL, silentText()), 12, silentText(), AMBER);
+  levelBar(z.graphic + 2, socLevel(), chargeColor(), true);
+  powerStrip(z.values - (landscape() ? 9 : 11));
   Line l[4];
-  const int room = (landscape() ? W - 3 - 171 : (W - 10) / 2) - 2 * PAD;
+  const int room = (W - 2 * EDGE) / (landscape() ? 4 : 2) - 12;
   for (int i = 0; i < 4; i++) {
     id = settings.slots[SLOT_ROW1 + i];
     if (id == M_BLANK) { l[i] = { nullptr, "" }; continue; }
     const bool ok = metricValue(id, v, unit, suffix);
-    if (ok && unit.length() && textWidth(MEDIUM, v + unit) + (landscape() ? textWidth(LABEL, metricShort(id)) + 6 : 0) <= room) v += unit;
+    if (ok && unit.length() && textWidth(MID, v + unit) <= room) v += unit;
     l[i] = { metricShort(id), v, id == M_TEMP ? tempColor() : WHITE };
   }
-  if (landscape()) { powerTile(171, 2, W - 174, 46); tiles(l, 4, 171, 52, 1, false); }
-  else             { powerTile(3, 170, W - 6, 46);   tiles(l, 4, 3, 220, 2, true); }
+  columns(l, 4, z.values, landscape() ? 4 : 2);
 }
 
 static void drawHealth() {
   header("BATTERY");
   const bool g1 = fresh(leaf.g1, leaf.g1At), g4 = fresh(leaf.g4, leaf.g4At);
-  const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 13, g1 ? std::max(0, std::min(256, (int)lroundf(leaf.sohPct * 2.56f))) : 0, ACCENT);
-  ringText(cx, cy, r, val(g1, String(leaf.sohPct, 1)), "% health", "");   // the battery's own SOH once read, else Ah / new Ah
+  // The battery's own SOH once read, else Ah / new Ah. The dash shows the same thing as 12 small bars.
+  const Zones z = zones(HEAD);
+  hero(HEAD, val(g1, String(leaf.sohPct, 1)), "% SOH", "Capacity", val(g1, String(leaf.ah, 2) + " Ah"));
+  levelBarIn(z, g1 ? std::max(0, std::min(256, (int)lroundf(leaf.sohPct * 2.56f))) : 0, ACCENT, false);
   const Line l[] = {
     { "Hx", val(g1, String(leaf.hxPct, 1) + "%") },
-    { "Capacity", val(g1, String(leaf.ah, 2) + "Ah") },
     { "Temp", val(g4, fmtTemp(leaf.tMin) + "-" + fmtTemp(leaf.tMax) + tempUnit()), tempColor() },
     { "12V", val(g1 && leaf.v12 > 0, String(leaf.v12, 2) + "V") },
   };
-  ringTiles(l, 4, 186);
+  columns(l, 3, z.values, landscape() ? 3 : 1);
+}
+
+// The trip running now, or the last one saved.
+struct TripFigures { bool distOk; float dist, kwh, soc; uint32_t mins; };
+static bool tripFigures(TripFigures& t) {
+  if (tripLive.active) {
+    t = { tripLive.distanceKnown, (float)metresTo(tripLive.distanceM), (tripLive.whUsed - tripLive.whIn) / 1000.0f,
+          tripLive.socStart - leaf.socPct, (uint32_t)((millis() - tripLive.startMs) / 60000) };
+    return true;
+  }
+  TripRec r;
+  const uint32_t n = storageTripCount();
+  if (!n || !storageReadTrip(n - 1, r)) return false;
+  uint32_t m;
+  t.distOk = tripMetres(r, m); t.dist = metresTo(m);
+  t.kwh = ((float)r.whUsed - (float)r.whIn) / 1000.0f; t.soc = (r.socStart - (int)r.socEnd) / 100.0f; t.mins = r.durationS / 60;
+  return true;
+}
+static String tripEff(const TripFigures& t) { return val(t.distOk && t.kwh > 0.05f, String(t.dist / t.kwh, 1)); }
+static String tripTime(const TripFigures& t) { return t.mins < 60 ? String((unsigned)t.mins) + " min" : String((unsigned)(t.mins / 60)) + "h " + String((unsigned)(t.mins % 60)) + "m"; }
+
+// Efficiency along this drive: one bar per quarter mile (or km), newest on the
+// right, white line = trip average. Full height = twice the average. A faint
+// full bar took no energy (downhill).
+static void tripChart(int y, int h, float avg) {
+  static float seg[SEG_MAX];
+  const int w = W - 2 * EDGE, n = tripSegments(seg, std::min(SEG_MAX, w / 5));
+  noteBox(EDGE, y, w, h, "[chart]");
+  const int pitch = n ? std::max(5, std::min(12, w / n)) : 0;
+  for (int i = 0; i < n; i++) {
+    const float e = metresTo(seg[i]);
+    const bool free = seg[i] >= SEG_REGEN;
+    const int b = free ? h : std::max(2, std::min(h, (int)lroundf(e / (2 * avg) * h)));
+    const int x = EDGE + i * pitch;
+    for (int j = 0; j < b; j++) fillRect(x, y + h - 1 - j, pitch - 2, 1, free ? TRACK : mix(DEEP, ACCENT, j * 512 / h));
+  }
+  if (n) fillRect(EDGE, y + h / 2, w, 1, WHITE);
+  fillRect(EDGE, y + h, w, 1, INDIGO);
+  if (!n) text(LABEL, EDGE, y + h / 2 + 5, "Chart starts soon", GREY);
 }
 
 static void drawTrip() {
-  const bool now = tripLive.active;
-  header(now ? "TRIP" : "LAST TRIP");
-  bool distOk; float dist, kwh, soc; uint32_t mins;
-  if (now) {
-    distOk = tripLive.distanceKnown; dist = metresTo(tripLive.distanceM);
-    kwh = (tripLive.whUsed - tripLive.whIn) / 1000.0f; soc = tripLive.socStart - leaf.socPct;
-    mins = (millis() - tripLive.startMs) / 60000;
-  } else {
-    TripRec r;
-    const uint32_t n = storageTripCount();
-    if (!n || !storageReadTrip(n - 1, r)) { centered(H / 2 + 14, "No trips yet", LARGE, GREY); return; }
-    uint32_t m;
-    distOk = tripMetres(r, m); dist = metresTo(m);
-    kwh = ((float)r.whUsed - (float)r.whIn) / 1000.0f; soc = (r.socStart - (int)r.socEnd) / 100.0f;
-    mins = r.durationS / 60;
-  }
-  // The ring is the efficiency, full at 6 mi/kWh (about 10 km/kWh).
-  const bool effOk = distOk && kwh > 0.05f;
-  const float eff = effOk ? dist / kwh : 0, full = distUnit() == ODO_KM ? 10 : 6;
-  const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 13, std::max(0, std::min(256, (int)lroundf(eff / full * 256))), ACCENT);
-  ringText(cx, cy, r, val(effOk, String(eff, 1)), String(distName()) + "/kWh", "");
+  header(tripLive.active ? "TRIP" : "LAST TRIP");
+  TripFigures t;
+  if (!tripFigures(t)) { centered(H / 2 + 14, "No trips yet", LARGE, GREY); return; }
+  const String u = distName();
+  const Zones z = zones(HEAD);
+  hero(HEAD, tripEff(t), u + "/kWh", "Distance", val(t.distOk, fmtDist(t.dist) + " " + u));
   const Line l[] = {
-    { "Distance", val(distOk, fmtDist(dist) + " " + distName()) },
-    { "Energy", String(kwh, 1) + " kWh" },
-    { "Charge", (soc >= 0.05f ? String("-") : String("")) + String(fabsf(soc), 1) + "%" },
-    { "Time", String((unsigned)(mins / 60)) + "h " + String((unsigned)(mins % 60)) + "m" },
+    { "Energy", String(t.kwh, 1) + " kWh" },
+    { "Charge", (t.soc >= 0.05f ? String("-") : String("")) + String(fabsf(t.soc), 1) + "%" },
+    { "Time", tripTime(t) },
   };
-  ringTiles(l, 4, 186);
+  if (tripLive.active) tripChart(z.graphic + 3, z.values - z.graphic - 6, t.distOk && t.kwh > 0.05f ? t.dist / t.kwh : 4);
+  columns(l, 3, tripLive.active ? z.values : z.graphic, landscape() ? 3 : 1);
 }
 
 // All 96 cells as bars, stretched between the lowest and highest. Two rows of
@@ -538,7 +573,8 @@ static void drawTrip() {
 static void drawCells() {
   header("CELLS");
   const bool g2 = fresh(leaf.g2, leaf.g2At) && leaf.cellMax > 0;
-  const int rows = landscape() ? 1 : 2, per = 96 / rows, bh = landscape() ? 92 : 76, gap = 10, top = HEAD + 10;
+  const int rows = landscape() ? 1 : 2, per = 96 / rows, gap = 10, top = HEAD + 8, y = zones(HEAD).values;
+  const int bh = (y - 4 - top - (rows - 1) * gap) / rows;
   const int x0 = (W - per * 3) / 2;
   int low = 0;
   for (int i = 1; i < 96; i++) if (leaf.cells[i] && (!leaf.cells[low] || leaf.cells[i] < leaf.cells[low])) low = i;
@@ -552,16 +588,8 @@ static void drawCells() {
   noteBox(x0, top - 6, per * 3, rows * bh + (rows - 1) * gap + 6, "[cells]");
   const String lo = val(g2, String((int)leaf.cellMin)), hi = val(g2, String((int)leaf.cellMax));
   const String spread = val(g2, String((int)leaf.cellMax - (int)leaf.cellMin) + "mV"), lowest = val(g2, String("#") + String(low + 1));
-  const int y = top + rows * bh + (rows - 1) * gap + 4;
-  if (landscape()) {
-    const int h = H - 2 - y;
-    tile(3, y, 124, h, { "Spread", spread }, false, MID);
-    tile(131, y, 84, h, { "Low", lowest }, false, MID);
-    tile(219, y, 98, h, { "High", hi }, false, MID);
-  } else {
-    const Line l[] = { { "Spread", spread }, { "Lowest", lowest }, { "Low mV", lo }, { "High mV", hi } };
-    tiles(l, 4, 3, y, 2, true);
-  }
+  const Line l[] = { { "Spread", spread }, { "Lowest", lowest }, { "Low mV", lo }, { "High mV", hi } };
+  columns(l, 4, y, landscape() ? 4 : 2);
 }
 
 static void drawLink() {
@@ -577,58 +605,88 @@ static void drawLink() {
     { "Trips", String((unsigned)storageTripCount()) },
     { "Reply", lastReplyAt ? String((unsigned)((millis() - lastReplyAt) / 1000)) + " s ago" : String("never") },
   };
-  tiles(l, 5, 3, HEAD + 4, 1, !landscape());
+  // Landscape: labels in the smaller part, values start at the golden split.
+  const int h = (H - HEAD - 2) / 5, x = landscape() ? W - splitX() : EDGE, room = W - EDGE - x;
+  Font f = MEDIUM;
+  for (const Line& i : l) { Font g = fitFont(MEDIUM, i.value, room); if (capHeight(g) < capHeight(f)) f = capHeight(g) < capHeight(MID) ? MID : g; }
+  for (int i = 0; i < 5; i++) {
+    const int y = HEAD + 1 + i * h, block = capHeight(LABEL) + BLOCK_GAP + capHeight(f);
+    if (i) fillRect(EDGE, y, W - 2 * EDGE, 1, TRACK);
+    const int base = y + (h + (landscape() ? capHeight(f) : block)) / 2;
+    text(LABEL, EDGE, landscape() ? base : base - capHeight(f) - BLOCK_GAP, l[i].label, GREY);
+    Font g = fitFont(f, l[i].value, room);
+    text(g, x, base, fitText(g, l[i].value, room));
+  }
 }
 
 static void drawCharge() {
   header("CHARGING");
-  const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 13, socLevel(), chargeColor(), true);
-  ringText(cx, cy, r, String(chargeLive.kw, 1), "kW", "");
+  const Zones z = zones(HEAD);
+  hero(HEAD, String(chargeLive.kw, 1), "kW", "Charge", String(leaf.socPct, 1) + "%");
+  levelBarIn(z, socLevel(), chargeColor(), true);
+  // Time to 80% (to 100% above that), from usable energy and the power now.
+  const int target = leaf.socPct < 80 ? 80 : 100;
+  String left = "--";
+  if (chargeLive.kw > 0.5f && leaf.ah > 0) {
+    const int mins = (int)((target - leaf.socPct) / 100 * leaf.ah * PACK_NOMINAL_V / 1000 / chargeLive.kw * 60);
+    left = mins < 60 ? String(mins) + " min" : String(mins / 60) + "h " + String(mins % 60) + "m";
+  }
   const Line l[] = {
-    { "Charge", String(leaf.socPct, 1) + "%" },
-    { "+ kWh", String(chargeLive.whAdded / 1000, 1) },
-    { "Battery", val(fresh(leaf.g4, leaf.g4At), fmtTemp(leaf.tMax) + tempUnit()), tempColor() },
+    { target == 80 ? "To 80%" : "To 100%", left },
+    { "Added", String(chargeLive.whAdded / 1000, 1) + " kWh" },
+    { "Temp", val(fresh(leaf.g4, leaf.g4At), fmtTemp(leaf.tMax) + tempUnit()), tempColor() },
   };
-  ringTiles(l, 3, 186);
+  columns(l, 3, z.values, landscape() ? 3 : 1);
 }
 
+// What you'd want to know when you park: it's saved, and how the trip went.
 static void drawSaved() {
-  const int cx = W / 2, cy = landscape() ? 58 : 118, r = landscape() ? 46 : 54;
+  const int r = 17, cx = EDGE + r + 2, split = H - golden(H), cy = split / 2;
   disc(cx, cy, r, ACCENT);
-  disc(cx, cy, r - 3, TILE);
-  line(cx - r * 2 / 5, cy + 2, cx - r / 10, cy + r / 3, 3, WHITE);
-  line(cx - r / 10, cy + r / 3, cx + r * 2 / 5, cy - r / 4, 3, WHITE);
+  disc(cx, cy, r - 2, BLACK);
+  line(cx - 7, cy + 1, cx - 2, cy + 6, 1, WHITE);
+  line(cx - 2, cy + 6, cx + 7, cy - 5, 1, WHITE);
   noteBox(cx - r, cy - r, 2 * r + 1, 2 * r + 1, "[tick]");
-  centered(cy + r + 36, "Trip saved", LARGE);
-  centered(cy + r + 60, "Safe to switch off", LABEL, GREY);
+  const int x = cx + r + 12;
+  text(fitFont(LARGE, "Trip saved", W - EDGE - x), x, cy + 1, "Trip saved");
+  text(LABEL, x, cy + 21, "Safe to switch off", GREY);
+  divider(split - 2);
+  TripFigures t;
+  if (!tripFigures(t)) return;
+  const String u = distName();
+  const Line l[] = {
+    { "Distance", val(t.distOk, fmtDist(t.dist) + " " + u) }, { landscape() ? u.length() == 2 && u[0] == 'k' ? "km per kWh" : "Miles per kWh" : "Efficiency", tripEff(t) },
+    { "Energy", String(t.kwh, 1) + " kWh" }, { "Time", tripTime(t) },
+  };
+  columns(l, 4, split + 2, landscape() ? 2 : 1);
 }
 
 static void drawSetup() {
   noteBox(0, 0, W, HEAD, "[header box]");
   text(SMALL, 9, 17, "LEAFDASH SETUP", GREY);
   divider(HEAD - 2);
-  const int h = landscape() ? 54 : 84, y1 = HEAD + (landscape() ? 5 : 16), y2 = y1 + h + (landscape() ? 5 : 14);
-  panel(4, y1, W - 8, h);
-  textAt(W / 2, y1 + 17, "1. Join this Wi-Fi", LABEL, W - 24, GREY);
-  centeredName(y1 + (landscape() ? 41 : 54), netStatus.apName, MEDIUM);
-  panel(4, y2, W - 8, h);
-  textAt(W / 2, y2 + 17, "2. Open in a browser", LABEL, W - 24, GREY);
-  textAt(W / 2, y2 + (landscape() ? 41 : 54), "192.168.4.1", MEDIUM, W - 24);
+  // Two golden rectangles, side by side or one above the other.
+  const bool wide = landscape();
+  const int w = wide ? (W - 12) / 2 : W - 8, h = golden(w), y1 = HEAD + (wide ? 12 : 10), x2 = wide ? 8 + w : 4, y2 = wide ? y1 : y1 + h + 10;
+  panel(4, y1, w, h);
+  textAt(4 + w / 2, y1 + 24, "1. Join this Wi-Fi", LABEL, w - 16, GREY);
+  centeredName(y1 + golden(h) + 9, netStatus.apName, MEDIUM, 4 + w / 2, w - 16);
+  panel(x2, y2, w, h);
+  textAt(x2 + w / 2, y2 + 24, "2. Open in a browser", LABEL, w - 16, GREY);
+  textAt(x2 + w / 2, y2 + golden(h) + 9, "192.168.4.1", MEDIUM, w - 16);
   centered(H - 7, "Hold to cancel", LABEL, GREY);
 }
 
 static void drawStatus() {
   const int filled = linkState == LINK_SCAN ? 0 : linkState == LINK_CONNECT ? 1 : linkState == LINK_INIT ? 2 : 3;
-  const int cx = W / 2, cy = landscape() ? 56 : 110, r = landscape() ? 48 : 60;
-  ring(cx, cy, r, 10, filled * 256 / 3, ACCENT, false, 3);
-  textAt(cx, cy + 9, String(filled) + "/3", MEDIUM, r);
-  centeredName(cy + r + 24, settings.name.length() ? settings.name : String("LeafDash"), LARGE);
+  const int cy = landscape() ? golden(H) : H - golden(H);    // the bar sits on a golden line
+  centeredName(cy - 26, settings.name.length() ? settings.name : String("LeafDash"), LARGE);
+  levelBar(cy, filled * 256 / 3, ACCENT, false, 3);          // connecting, setting up, loading
   const char* msg = "Loading data...";
   if (linkState == LINK_SCAN) msg = lastError.indexOf("found") < 0 ? "Searching dongle..." : (scanCount & 1) ? "Dongle not found" : "Phone app using it?";
   else if (linkState == LINK_CONNECT) msg = "Connecting...";
   else if (linkState == LINK_INIT) msg = "Setting up dongle...";
-  centered(cy + r + 58, msg, LABEL, linkState == LINK_SCAN && lastError.indexOf("found") >= 0 ? AMBER : GREY);
+  centered(cy + barH() + 28, msg, LABEL, linkState == LINK_SCAN && lastError.indexOf("found") >= 0 ? AMBER : GREY);
 }
 
 // Same rules as the other screens: data while a trip runs, "Trip saved" after

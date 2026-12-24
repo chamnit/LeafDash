@@ -24,6 +24,8 @@ bool storageReadTrip(uint32_t, TripRec& r) {
 uint32_t storageReadRange(uint32_t, TripRec*, uint32_t) { return 0; }
 bool tripDrivingKwh(float& k) { k = 9.9f; return true; }
 bool tripGidKwh(float& k) { k = 11.2f; return true; }
+static int SEGS = 48;
+int tripSegments(float* out, int max) { const int n = std::min(SEGS, max); for (int i = 0; i < n; i++) out[i] = i % 17 == 9 ? SEG_REGEN : (3.8f + 1.1f * sin(i * 0.45f) + 0.5f * sin(i * 1.7f)) * 1609.3f; return n; }
 bool socCurveKwhLeft(float s, float& k) { k = s * 0.24f; return true; }
 
 static uint16_t picture[320 * 172];
@@ -47,12 +49,6 @@ static void check(const std::string& what, Mode m) {
     for (size_t j = i + 1; j < g_boxes.size(); j++) {
       const Box& b = g_boxes[j];
       if (holds(a, b) || holds(b, a)) continue;
-      if (a.s == "[ring box]" || b.s == "[ring box]") {      // round, and open at the bottom
-        const Box &o = a.s == "[ring box]" ? a : b, &t = a.s == "[ring box]" ? b : a;
-        const int r = o.w / 2, cx = o.x + r, cy = o.y + r;
-        const int dx = std::max(0, std::max(t.x - cx, cx - (t.x + t.w))), dy = std::max(0, std::max(t.y - cy, cy - (t.y + t.h)));
-        if (dx * dx + dy * dy > r * r || dy > r * 7 / 10 && t.y > cy) continue;
-      }
       if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) problem(name + " OVERLAP '" + a.s + "' x '" + b.s + "'");
     }
   }

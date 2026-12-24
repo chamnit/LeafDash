@@ -14,9 +14,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "lcd_fonts.h")
 # name, weight (400 = regular, 700 = bold), width (100 = normal, 75 = narrowest),
-# height of a capital letter in pixels
-SIZES = [("LABEL", 500, 84, 11), ("SMALL", 600, 84, 11), ("MID", 600, 84, 13), ("MEDIUM", 600, 84, 15),
-         ("LARGE", 600, 86, 21), ("BIG", 600, 86, 31), ("HUGE", 600, 86, 37)]
+# height of a capital letter in pixels. Every second size is 1.618 (the golden
+# ratio) times taller: 11, 18, 29, 47, with the steps between: 14, 23, 37.
+SIZES = [("LABEL", 500, 84, 11), ("SMALL", 600, 84, 11), ("MID", 600, 82, 14), ("MEDIUM", 600, 82, 18),
+         ("LARGE", 600, 84, 23), ("BIG", 600, 84, 37), ("HUGE", 600, 84, 47)]
 
 
 def load(path, weight, width, cap):

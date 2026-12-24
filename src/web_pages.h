@@ -622,7 +622,7 @@ For a phone on iPhone, turn the hotspot on automatically: Shortcuts &rarr; Autom
 <select name="rot" id="rot" disabled><option value="0">Landscape</option><option value="1">Portrait</option><option value="2">Landscape, upside down</option><option value="3">Portrait, upside down</option></select>
 <label>Accent color</label>
 <select name="accent" id="accent" disabled><option value="0">White</option><option value="1">Blue</option><option value="2">Indigo</option><option value="3">Green</option><option value="4">Amber</option><option value="5">Red</option><option value="6">None</option></select>
-<div class="hint">The slim edge on the left of each tile.</div></div>
+<div class="hint">The thin lines next to the values.</div></div>
 <label>Main screen</label>
 <div id="slots"></div>
 <div class="hint">What each area of the main screen shows. You can also change these on the LeafDash: MENU &rarr; Main screen.</div>
