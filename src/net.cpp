@@ -171,6 +171,9 @@ static void sendStatus() {
        ",\"appw\":" + String(settings.apPass.length() ? "true" : "false") + ",\"ownNet\":" + String(settings.ownNet ? "true" : "false") +
        ",\"gen\":" + String(settings.carGen) + ",\"odoU\":" + String(settings.odoUnits) +
        ",\"tires\":[" + String(settings.tireMap[0]) + "," + String(settings.tireMap[1]) + "," + String(settings.tireMap[2]) + "," + String(settings.tireMap[3]) + "]" +
+#if BOARD_WAVESHARE_C6_147
+       ",\"rot\":" + String(settings.screenRot) +          // the setup page shows the choice only if this is here
+#endif
        ",\"mac\":\"" + jsonEscape(settings.dongleMac) + "\",\"mname\":\"" + jsonEscape(settings.dongleName) + "\"}";
   j += "}";
   server.send(200, "application/json", j);
@@ -392,6 +395,7 @@ static void handleSave() {
   settings.chargeScreen = server.hasArg("chg");
   settings.ownNet = server.hasArg("ownNet");
   if (server.hasArg("gen")) { int v = server.arg("gen").toInt(); if (v >= 0 && v <= 3) settings.carGen = v; }
+  if (server.hasArg("rot")) { int v = server.arg("rot").toInt(); if (v >= 0 && v <= 3) settings.screenRot = v; }
   if (server.hasArg("odoU")) { int v = server.arg("odoU").toInt(); if (v >= 0 && v <= 2) settings.odoUnits = v; }
   if (server.hasArg("t0")) {                       // tire map: must use each sensor once
     uint8_t m[4], seen = 0;

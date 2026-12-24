@@ -42,6 +42,10 @@
 #ifndef BOARD_CROWPANEL_213
 #define BOARD_CROWPANEL_213 0
 #endif
+// Waveshare ESP32-C6-Touch-LCD-1.47 (color touch LCD). With both 0: the OLED build.
+#ifndef BOARD_WAVESHARE_C6_147
+#define BOARD_WAVESHARE_C6_147 0
+#endif
 
 // ---------- CrowPanel 2.13" e-paper (only used when BOARD_CROWPANEL_213 = 1) ----------
 // Elecrow ships this board with one of two display controllers. 0 = detect at
@@ -53,7 +57,7 @@
 #define EPD_MIN_UPDATE_MS 2000   // fastest screen update rate
 #define EPD_FULL_EVERY 150       // full (flashing) refresh after this many quick ones (~5 min of driving)
 
-// ---------- OLED (only used when BOARD_CROWPANEL_213 = 0) ----------
+// ---------- OLED (only used when both boards above are 0) ----------
 // 0 = SSD1306 / SSD1315 (most 0.96" boards), 1 = SH1106 (many 1.3" boards)
 #define OLED_SH1106 0
 #define OLED_SDA 21
@@ -68,7 +72,16 @@
 // The CrowPanel build uses its own MENU / EXIT / rotary buttons instead.
 // GPIO 0 is the BOOT button on the dev board, so it works with no extra parts.
 // Wire your own button between this pin and GND.
+#if BOARD_WAVESHARE_C6_147
+#define BUTTON_PIN 9        // its BOOT button
+#else
 #define BUTTON_PIN 0
+#endif
+
+// ---------- Color LCD (Waveshare C6 build) ----------
+// Default screen direction (setup page): 0 = landscape, 1 = portrait,
+// 2 = landscape upside down, 3 = portrait upside down.
+#define SCREEN_ROT 0
 
 // ---------- Timing (ms) ----------
 #define POLL_G1_MS   1000   // SOC, current, Hx, Ah, 12V

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build LeafDash and make the files people flash.
 
-    python3 tools/release.py                  # both boards
+    python3 tools/release.py                  # every board
     python3 tools/release.py crowpanel213     # one board
 
 For each board this writes two files to release/:
@@ -20,8 +20,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "release")
-BOARDS = ["crowpanel213", "esp32dev"]
-CHIP = {"crowpanel213": "esp32s3", "esp32dev": "esp32"}
+BOARDS = ["crowpanel213", "esp32dev", "waveshare_c6"]
+CHIP = {"crowpanel213": "esp32s3", "esp32dev": "esp32", "waveshare_c6": "esp32c6"}
 
 
 def run(cmd, **kw):

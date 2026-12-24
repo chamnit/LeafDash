@@ -57,14 +57,17 @@ Yes. The CrowPanel's ESP32-S3 chip only has Bluetooth LE ("Bluetooth Low Energy"
 
 A dongle plugged into the OBD port draws a little power all the time. If the car will sit for days, unplug it (see "Note on the 12V battery").
 
-### Other board
+### Other boards
 
-There's a second build for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD1306 / SSD1315 / SH1106), wired to the board's I2C pins:
+There are two more builds. One is for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD1306 / SSD1315 / SH1106), wired to the board's I2C pins:
 
 | Build | Hardware | Trip log holds |
 |---|---|---|
 | `crowpanel213` (default) | Elecrow CrowPanel ESP32-S3 2.13" e-paper. No wiring. | ~58,000 trips |
 | `esp32dev` | ESP32-WROOM-32 dev board + 128x64 I2C OLED | ~9,500 trips |
+| `waveshare_c6` | Waveshare ESP32-C6-Touch-LCD-1.47 (1.47" color touch screen). No wiring. **New: not tried on a real board yet** | ~58,000 trips |
+
+**On the Waveshare board:** tap the right side of the screen for the next page, the left side for the previous one. Hold a finger on the screen (or the BOOT button) for 5 seconds for the setup network. It has the LEAF, TRIP, BATTERY, CELLS and LINK pages, a charging screen and "Trip saved". Choose landscape or portrait (either way up) on the setup page under *Screen direction*. The version without touch (ESP32-C6-LCD-1.47) has different wiring and won't work with this build.
 
 ## Quick start
 

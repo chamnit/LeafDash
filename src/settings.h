@@ -38,6 +38,7 @@ struct Settings {
   uint8_t carGen;       // 0 = detect from the battery, else GEN_ZE0 / GEN_AZE0 / GEN_ZE1
   uint8_t odoUnits;     // car's odometer units if it can't be read (2018+): 0 = auto, 1 = km, 2 = mi
   uint8_t tireMap[4];   // tire rotation: for each wheel (FL, FR, RR, RL), which sensor the car reports for it
+  uint8_t screenRot;    // color LCD only: 0 landscape, 1 portrait, 2 / 3 the same upside down
   String tz;            // POSIX time zone, e.g. "EST5EDT,M3.2.0,M11.1.0"
 };
 

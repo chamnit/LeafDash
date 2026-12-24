@@ -91,7 +91,7 @@ void clockBegin() {
   p.end();
 
 #if BOARD_CROWPANEL_213
-  Wire.begin(RTC_SDA, RTC_SCL);      // OLED build already started Wire on the OLED pins
+  Wire.begin(RTC_SDA, RTC_SCL);      // the OLED and LCD builds already started Wire on their own pins
 #endif
   Wire.beginTransmission(DS3231);
   hasRtc = (Wire.endTransmission() == 0);

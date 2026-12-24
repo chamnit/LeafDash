@@ -1,6 +1,6 @@
 // LeafDash UI for an ESP32 dev board + 128x64 I2C OLED (SSD1306/SSD1315/SH1106).
 #include "shared.h"
-#if !BOARD_CROWPANEL_213
+#if !BOARD_CROWPANEL_213 && !BOARD_WAVESHARE_C6_147
 #include <U8g2lib.h>
 #include <Wire.h>
 #include "trip.h"
@@ -255,4 +255,4 @@ void uiBegin() {
   oled.begin();
   drawScreen();
 }
-#endif  // !BOARD_CROWPANEL_213
+#endif  // OLED build

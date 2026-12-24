@@ -11,10 +11,12 @@ pio run -e crowpanel213              # main target (CrowPanel e-paper)
 pio run -e crowpanel213 -t upload
 pio run -e esp32dev                  # second target: ESP32 dev board + 128x64 OLED (ui_oled.cpp)
 pio device monitor                   # 115200 baud
-python3 tools/release.py             # both boards -> release/*-full.bin (at 0x0) and *-update.bin (at app offset)
+pio run -e waveshare_c6              # third target: Waveshare ESP32-C6-Touch-LCD-1.47 (ui_lcd.cpp; not yet run on hardware)
+python3 tools/release.py             # all boards -> release/*-full.bin (at 0x0) and *-update.bin (at app offset)
 
 make -C test                         # sources compile against host shims + distance simulation
 make -C test ui                      # e-paper layout test (overlaps/clipping); needs .pio libdeps (run pio once)
+make -C test ui-lcd                  # color LCD layout test, landscape and portrait; same needs
 make -C test web                     # screenshot the pages against a mock (Playwright)
 make -C test snapshots               # README pictures of the e-paper screens -> docs/images/screen_*.png
 make -C test readme-web              # README pictures of the web pages -> docs/images/web_*.png
@@ -29,7 +31,7 @@ Run `make -C test` (and `make -C test ui` after any screen change) before handin
 - `src/trip.cpp`: trip detection and the trip record, energy integration, Park save, distance estimation (odometer steps + wheel speed / rolling time), charging detection.
 - `src/storage.cpp/.h`: `TripRec` (96 bytes) in LittleFS `/trips.bin`, layout migration.
 - `src/net.cpp`: Wi-Fi (home, phone hotspot, optional own network, setup portal), web server and JSON API, CSV export, mDNS.
-- `src/ui_epd.cpp`: CrowPanel e-paper driver and every screen/menu. `src/ui_oled.cpp`: OLED build.
+- `src/ui_epd.cpp`: CrowPanel e-paper driver and every screen/menu. `src/ui_oled.cpp`: OLED build. `src/ui_lcd.cpp`: Waveshare C6 color touch LCD (driver, pages, touch).
 - `src/metrics.cpp`: the values the main screen's six areas can show.
 - `src/soccurve.cpp`: measured energy per 1% SOC, measured capacity and energy left.
 - `src/settings.cpp`: NVS-backed settings. `src/clock.cpp`: clock sources (DS3231, NTP, browser). `src/evlog.cpp`: per-power-on event log in flash (this and the previous power-on), shown on the web page.
