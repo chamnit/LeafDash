@@ -39,9 +39,11 @@ struct Settings {
   uint8_t odoUnits;     // car's odometer units if it can't be read (2018+): 0 = auto, 1 = km, 2 = mi
   uint8_t tireMap[4];   // tire rotation: for each wheel (FL, FR, RR, RL), which sensor the car reports for it
   uint8_t screenRot;    // color LCD only: 0 landscape, 1 portrait, 2 / 3 the same upside down
+  uint8_t accent;       // color LCD only: tile edge color, 0 white, 1 blue, 2 indigo, 3 green, 4 amber, 5 red, 6 none
   String tz;            // POSIX time zone, e.g. "EST5EDT,M3.2.0,M11.1.0"
 };
 
+static const uint8_t ACCENT_COLORS = 7;
 extern Settings settings;
 
 void settingsLoad();

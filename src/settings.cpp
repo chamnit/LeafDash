@@ -45,10 +45,12 @@ void settingsLoad() {
   settings.cols      = p.getString("cols", "");
   settings.chart     = p.getString("chart", "");
   settings.screenRot = p.getUChar("rot", SCREEN_ROT);
+  settings.accent    = p.getUChar("accent", 0);
   p.end();
   if (settings.distUnits > 2) settings.distUnits = 0;
   if (settings.carUnits != 1 && settings.carUnits != 2) settings.carUnits = CAR_UNITS;
   if (settings.dateFmt > 2) settings.dateFmt = 0;
+  if (settings.accent >= ACCENT_COLORS) settings.accent = 0;
   if (settings.screenRot > 3) settings.screenRot = SCREEN_ROT;
   if (settings.carGen > 3) settings.carGen = 0;
   if (settings.odoUnits > 2) settings.odoUnits = 0;
@@ -110,6 +112,7 @@ void settingsSave() {
   p.putString("cols", settings.cols);
   p.putString("chart", settings.chart);
   p.putUChar("rot", settings.screenRot);
+  p.putUChar("accent", settings.accent);
   p.end();
 }
 

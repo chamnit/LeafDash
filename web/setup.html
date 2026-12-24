@@ -71,7 +71,10 @@ For a phone on iPhone, turn the hotspot on automatically: Shortcuts &rarr; Autom
 <input type="hidden" name="t0" id="t0"><input type="hidden" name="t1" id="t1"><input type="hidden" name="t2" id="t2"><input type="hidden" name="t3" id="t3">
 <h3>Screens</h3>
 <div id="rotBox" hidden><label>Screen direction</label>
-<select name="rot" id="rot" disabled><option value="0">Landscape</option><option value="1">Portrait</option><option value="2">Landscape, upside down</option><option value="3">Portrait, upside down</option></select></div>
+<select name="rot" id="rot" disabled><option value="0">Landscape</option><option value="1">Portrait</option><option value="2">Landscape, upside down</option><option value="3">Portrait, upside down</option></select>
+<label>Accent color</label>
+<select name="accent" id="accent" disabled><option value="0">White</option><option value="1">Blue</option><option value="2">Indigo</option><option value="3">Green</option><option value="4">Amber</option><option value="5">Red</option><option value="6">None</option></select>
+<div class="hint">The slim edge on the left of each tile.</div></div>
 <label>Main screen</label>
 <div id="slots"></div>
 <div class="hint">What each area of the main screen shows. You can also change these on the LeafDash: MENU &rarr; Main screen.</div>
@@ -135,7 +138,7 @@ fetch('/api/status').then(function(r){return r.json()}).then(function(j){var s=j
   $('name').oninput=function(){var v=$('name').value.trim().toLowerCase().replace(/'/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+/,'').slice(0,31).replace(/-+$/,'');$('hostShow').textContent='http://'+(v||'leafdash')+'.local'};
   $('hostShow').textContent=host;
   var hs=document.querySelectorAll('.host');for(var q=0;q<hs.length;q++)hs[q].textContent=host;
-  if(s.rot!==undefined){$('rotBox').hidden=false;$('rot').disabled=false;$('rot').value=String(s.rot)}
+  if(s.rot!==undefined){$('rotBox').hidden=false;$('rot').disabled=false;$('rot').value=String(s.rot);$('accent').disabled=false;$('accent').value=String(s.accent||0)}
   if(s.appw)$('apHint').innerHTML='A password is set. '+$('apHint').innerHTML;
   $('ssid').value=s.ssid;$('hs').value=s.hs||'';$('tempF').value=s.tempF?'1':'0';
   $('distU').value=String(s.distU||0);$('distCar').textContent='Same as the car (now '+(s.carU==1?'km':'miles')+')';
