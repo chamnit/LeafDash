@@ -14,7 +14,17 @@ String dongleName = "OBDII", lastError;
 static bool SETUP = false, HAVE_TRIP = true;
 bool netSetupMode() { return SETUP; }
 String netShortText() { return "hotspot 172.20.10.13"; }
-void settingsRequestSetup() {}
+static int SETUPS = 0, SAVES = 0, SPLITS = 0, ENDS = 0, RETRIES = 0;
+void settingsRequestSetup() { SETUPS++; }
+void settingsSave() { SAVES++; }
+void settingsApplyTimezone() {}
+void tripEnd(const char*) { ENDS++; tripLive.active = false; }
+void tripNew() { SPLITS++; }
+void netRetry() { RETRIES++; }
+bool netJoining() { return false; }
+SeenDevice seenDevices[MAX_SEEN]; uint8_t seenCount = 0; bool pickerActive = false;
+static String CHOSEN = "none";
+void chooseDongle(const String& a, const String&) { CHOSEN = a; pickerActive = false; }
 uint32_t storageTotalKB() { return 5000; }
 uint32_t storageUsedKB() { return 4999; }
 static bool CLOCK_SET = true;
@@ -80,7 +90,7 @@ static void setLive(float kw, bool worst) {
   leaf.cells[36] = leaf.cellMin; leaf.gids = worst ? 388 : 224;
   for (int i = 0; i < 4; i++) leaf.psi[i] = worst ? 29.75f + 5 * i : 36.25f + 0.5f * i;
 }
-static void touchAt(int x, int y) {        // where a tap at screen x, y arrives from the touch chip
+static void touchAt(int x, int y, bool hold = false) {        // where a tap at screen x, y arrives from the touch chip
   int rx = 0, ry = 0;
   switch (panelRotation()) {
     case 0: rx = 171 - x; ry = y; break;
@@ -91,12 +101,74 @@ static void touchAt(int x, int y) {        // where a tap at screen x, y arrives
   const uint8_t d[6] = { 0, 1, (uint8_t)(rx >> 8), (uint8_t)rx, (uint8_t)(ry >> 8), (uint8_t)ry };
   memcpy(g_touch, d, 6);
   lcd::touchEvent = true;
-  for (int i = 0; i < 30; i++) uiService();
+  for (const uint32_t t0 = millis(); millis() - t0 < (hold ? 1100 : 150);) uiService();
   memset(g_touch, 0, 6);
   for (int i = 0; i < 300; i++) uiService();
 }
 
+// The settings menu: every list and page fits, and taps do what they say.
+static void expect(bool ok, const char* what) { if (!ok) problem(std::string("menu: ") + what + ", direction " + std::to_string(settings.screenRot)); }
+static void tapRow(int item) {             // turns pages of rows until the item is showing, then taps it
+  for (int k = 0; k < 20 && (item < menuFirst || item >= menuFirst + menuRows()); k++) touchAt(W - 15, 15);
+  touchAt(W / 2, MENU_HEAD + (item - menuFirst) * menuRowH() + menuRowH() / 2);
+}
+static void allRows(const std::string& what) {
+  for (menuFirst = 0; menuFirst < std::max(1, menuCount()); menuFirst += menuRows()) {
+    check(what, MODE_MENU);
+    if (settings.screenRot < 2 && !menuFirst) snap("menu_" + what);
+  }
+  menuFirst = 0;
+}
+static void testMenu() {
+  const Settings before = settings;
+  seenCount = 3;
+  seenDevices[0] = { "OBDII", "aa:01", -52, true }; seenDevices[1] = { "Very Long Speaker Name 12", "aa:02", -70, false }; seenDevices[2] = { "VEEPEAK", "aa:03", -60, true };
+  settings.dongleName = "OBDII-VEEPEAK-12"; settings.dongleMac = "aa:01"; settings.tz = TZ_CHOICES[8].posix;
+  tripLive.active = true; tripLive.moving = false; page = PAGE_MAIN; wakeUntil = 0; setLive(10, false);
+  menuOpen(MENU_MAIN); allRows("main_menu");
+  for (const char* n : { "No trip running", "Park first", "Not during a trip", "Connected", "Connecting..." }) { note(n); check("note", MODE_MENU); }
+  menuOpen(MENU_PAGES); allRows("screens"); menuOpen(MENU_SHOW);
+  for (int a = ACCENT_COLORS - 1; a >= 0; a--) { settings.accent = a; allRows("display"); }
+  settings.accent = 0; menuOpen(MENU_UNITS);
+  for (int k = 0; k < TZ_COUNT; k++) { settings.tz = TZ_CHOICES[k].posix; allRows("units"); }
+  menuOpen(MENU_SLOTS);
+  for (int m = 0; m < M_COUNT; m++) { memset(settings.slots, m, 6); allRows("areas"); }
+  memcpy(settings.slots, before.slots, 6); allRows("areas");
+  for (pickSlot = 0; pickSlot < SLOT_COUNT; pickSlot++) { openPick(PICK_SLOT); allRows("pick"); }
+  for (PickWhat w : { PICK_TZ, PICK_ACCENT, PICK_NIGHT, PICK_FROM, PICK_TO }) { openPick(w); allRows("pick" + std::to_string(w)); }
+  menuOpen(MENU_DONGLE); allRows("dongle"); seenCount = 0; allRows("dongle_none"); seenCount = 3;
+  menuOpen(MENU_SPLIT); allRows("split"); menuOpen(MENU_SETUP); allRows("setup_network"); menuOpen(MENU_ABOUT); allRows("about");
+  menuClose(); settings.tz = TZ_CHOICES[0].posix;
+
+  // By touch
+  touchAt(W / 2, H / 2, true); expect(menu == MENU_MAIN && page == PAGE_MAIN, "a hold opens it");
+  tapRow(ITEM_UNITS); expect(menu == MENU_UNITS, "Units opens");
+  const bool f = settings.tempF; const int saves = SAVES;
+  tapRow(0); expect(settings.tempF != f && SAVES == saves + 1, "Temperature changes and is saved");
+  tapRow(4); expect(menu == MENU_PICK, "Time zone opens a list");
+  tapRow(4); expect(settings.tz == TZ_CHOICES[4].posix && menu == MENU_UNITS, "Time zone picked");
+  touchAt(12, 15); expect(menu == MENU_MAIN, "back");
+  tapRow(ITEM_SLOTS); tapRow(5); tapRow(3); expect(settings.slots[5] == METRIC_ORDER[3] && menu == MENU_SLOTS, "main screen area picked");
+  touchAt(12, 15); tapRow(ITEM_PAGES); tapRow(1); expect(!(settings.cards & CARD_BATTERY), "Battery page off");
+  tapRow(1); expect(settings.cards & CARD_BATTERY, "Battery page on again"); touchAt(12, 15);
+  tapRow(ITEM_SHOW);
+  for (int k = 0; k < 4; k++) { const int r = settings.screenRot; tapRow(0); expect(settings.screenRot == ((r + 1) & 3) && landscape() == !(settings.screenRot & 1), "Direction turns the screen"); }
+  tapRow(3); tapRow(2); expect(settings.nightFrom == 18 * 60, "night starts at 6 pm"); touchAt(12, 15);
+  tapRow(ITEM_DONGLE); expect(menu == MENU_MAIN && !pickerActive, "no dongle search during a trip");
+  tripLive.moving = true; tapRow(ITEM_SETUP); tapRow(ITEM_SPLIT); expect(menu == MENU_MAIN, "no setup or split while driving"); tripLive.moving = false;
+  tapRow(ITEM_SPLIT); expect(menu == MENU_SPLIT, "Split asks first"); touchAt(20, H - 20); expect(menu == MENU_MAIN && !SPLITS, "Split cancelled");
+  tapRow(ITEM_SPLIT); touchAt(W - 20, H - 20); expect(menu == MENU_NONE && SPLITS == 1, "Split done"); SPLITS = 0;
+  touchAt(W / 2, H / 2, true); tapRow(ITEM_SETUP); touchAt(W - 20, H - 20); expect(SETUPS == 1 && ENDS == 1, "Setup network saves the trip and starts"); SETUPS = ENDS = 0;
+  menuClose(); tripLive.active = false;
+  touchAt(W / 2, H / 2, true); tapRow(ITEM_DONGLE); expect(menu == MENU_DONGLE && pickerActive, "dongle search");
+  tapRow(3); expect(CHOSEN == "aa:03" && menu == MENU_MAIN && !pickerActive, "dongle picked");
+  tapRow(ITEM_DONGLE); for (const uint32_t t0 = millis(); millis() - t0 < MENU_MS + 2000;) uiService();
+  expect(menu == MENU_NONE && !pickerActive, "closes by itself, and stops the dongle search");
+  settings = before; seenCount = 0; wakeUntil = 0;
+}
+
 int main() {
+  settings.nightPct = 30; settings.nightFrom = 19 * 60; settings.nightTo = 7 * 60;
   settings.tempF = true; settings.cards = CARDS_ALL; settings.carUnits = ODO_MI; settings.newPackAh = 79; settings.chargeScreen = true;
   setenv("TZ", "EST5EDT", 1); tzset();
   const uint8_t def[6] = { M_SOC, M_KWH, M_SOH, M_HX, M_TEMP, M_TIRES };
@@ -138,6 +210,7 @@ int main() {
     touchAt(W - 20, H / 2); if (page != PAGE_TRIP) problem("tap right didn't go to the next page, direction " + std::to_string(rot));
     touchAt(10, H / 2);     if (page != PAGE_MAIN) problem("tap left didn't go back, direction " + std::to_string(rot));
   }
+  for (int rot = 0; rot < 4; rot++) { settings.screenRot = rot; uiBegin(); testMenu(); }
   // Night dimming: day, night, after midnight, morning, clock not set, turned off, a night within one day.
   settings.nightPct = 30; settings.nightFrom = 19 * 60; settings.nightTo = 7 * 60;
   const uint32_t midnight = 1764306000;    // Nov 28 2025, 0:00 in New York

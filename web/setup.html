@@ -143,7 +143,9 @@ fetch('/api/status').then(function(r){return r.json()}).then(function(j){var s=j
   $('name').oninput=function(){var v=$('name').value.trim().toLowerCase().replace(/'/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+/,'').slice(0,31).replace(/-+$/,'');$('hostShow').textContent='http://'+(v||'leafdash')+'.local'};
   $('hostShow').textContent=host;
   var hs=document.querySelectorAll('.host');for(var q=0;q<hs.length;q++)hs[q].textContent=host;
-  if(s.rot!==undefined){$('rotBox').hidden=false;$('rot').disabled=false;$('rot').value=String(s.rot);$('accent').disabled=false;$('accent').value=String(s.accent||0);
+  if(s.rot!==undefined){$('rotBox').hidden=false;$('rot').disabled=false;$('rot').value=String(s.rot);$('accent').disabled=false;
+    document.querySelectorAll('.hint').forEach(e=>e.innerHTML=e.innerHTML.replace('MENU','Hold the screen'));
+    $('accent').value=String(s.accent||0);
     const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
     for(const i of ['nPct','nFrom','nTo'])$(i).disabled=false;
     $('nPct').value=String(s.nPct);$('nFrom').value=hm(s.nFrom);$('nTo').value=hm(s.nTo)}

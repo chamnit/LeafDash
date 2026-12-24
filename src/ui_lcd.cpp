@@ -6,7 +6,8 @@
 // esp_lcd_touch_axs5106l in github.com/waveshareteam/ESP32-C6-Touch-LCD-1.47).
 //
 // Tap the right side for the next page, the left side for the previous one.
-// Hold a finger or the BOOT button for 5 s for the setup network.
+// Hold a finger on the screen for the settings menu. BOOT button: next page;
+// hold it 5 s for the setup network.
 #include "config.h"
 #if BOARD_WAVESHARE_C6_147
 #include "shared.h"
@@ -90,6 +91,10 @@ static void send(uint8_t c, const uint8_t* d = nullptr, size_t n = 0) {
 }
 
 // rot: 0 portrait, 1 landscape, 2 portrait and 3 landscape turned around.
+static void turn(uint8_t rot) {
+  static const uint8_t MADCTL[4] = { 0x00, 0x60, 0xC0, 0xA0 };
+  send(0x36, &MADCTL[rot & 3], 1);
+}
 static void begin(uint8_t rot) {
   pinMode(PIN_SD_CS, OUTPUT); digitalWrite(PIN_SD_CS, HIGH);
   pinMode(PIN_BL, OUTPUT);    digitalWrite(PIN_BL, LOW);     // dark until the first picture is there
@@ -102,8 +107,7 @@ static void begin(uint8_t rot) {
   digitalWrite(PIN_RST, HIGH); delay(120);
   send(0x11); delay(120);                                    // wake up
   for (size_t i = 0; i < sizeof INIT; i += 2 + INIT[i + 1]) send(INIT[i], INIT + i + 2, INIT[i + 1]);
-  static const uint8_t MADCTL[4] = { 0x00, 0x60, 0xC0, 0xA0 };
-  send(0x36, &MADCTL[rot & 3], 1);
+  turn(rot);
   delay(10);
   send(0x29);                                                // picture on
 }
@@ -392,11 +396,11 @@ static void row(int y, int xl, int xr, const char* label, const String& value, C
   text(f, xr - textWidth(f, v), y, v, c);
 }
 struct Line { const char* label; String value; Color color = WHITE; };
-// Five rows filling the page. Portrait: label above value.
-static void fiveRows(const Line* l) {
-  const int h = (H - HEAD - 1) / 5;
+// Five rows from `top` down. Portrait: label above value.
+static void fiveRows(const Line* l, int top = HEAD) {
+  const int h = (H - top - 1) / 5;
   for (int i = 0; i < 5; i++) {
-    const int y = HEAD + i * h;
+    const int y = top + i * h;
     if (landscape()) { row(y + (h + 16) / 2, EDGE, W - EDGE, l[i].label, l[i].value, l[i].color); continue; }
     text(ROW, EDGE, y + 22, l[i].label, GREY);
     Font f = fitFont(MEDIUM, l[i].value, W - 2 * EDGE);
@@ -675,18 +679,364 @@ static void drawStatus() {
   else if (linkState == LINK_SCAN) msg = "Searching for dongle...";
   else if (linkState == LINK_CONNECT) msg = "Connecting to dongle...";
   else if (linkState == LINK_INIT) msg = "Setting up dongle...";
-  centered(y + 152, msg, ROW, notFound ? AMBER : GREY);
+  centered(y + 144, msg, ROW, notFound ? AMBER : GREY);
+  text(LABEL, (W - textWidth(LABEL, "Hold for settings")) / 2, H - 6, "Hold for settings", GREY);
+}
+
+static void message(const char* a, const char* b);
+static String fitName(const String& s) { const int n = s.length(); return n > 14 ? s.substring(0, 14) : s; }
+
+// =====================================================================
+// Settings menu (hold a finger on the screen). Same items as the e-paper's
+// menu, with rows tall enough for a finger. Tap a row to change or open it;
+// top left = back, top right = more rows.
+// =====================================================================
+enum MenuLevel : uint8_t { MENU_NONE, MENU_MAIN, MENU_PAGES, MENU_SLOTS, MENU_SHOW, MENU_UNITS, MENU_PICK, MENU_DONGLE, MENU_SPLIT, MENU_SETUP, MENU_ABOUT };
+enum PickWhat : uint8_t { PICK_SLOT, PICK_TZ, PICK_ACCENT, PICK_NIGHT, PICK_FROM, PICK_TO };
+enum : int { ITEM_PAGES, ITEM_SLOTS, ITEM_SHOW, ITEM_UNITS, ITEM_SPLIT, ITEM_DONGLE, ITEM_WIFI, ITEM_SETUP, ITEM_ABOUT, MAIN_ITEMS };
+static MenuLevel menu = MENU_NONE;
+static PickWhat pickWhat = PICK_SLOT;
+static uint8_t pickSlot = 0;               // PICK_SLOT: which area
+static int menuFirst = 0;                  // first row shown
+static uint32_t menuUsedAt = 0;            // closes by itself a minute after the last touch
+static const uint32_t MENU_MS = 60000;
+static const char* menuNote = "";          // short message in place of the title
+static uint32_t menuNoteAt = 0;
+static bool redrawAll = false;             // the screen was turned: send every strip
+
+static void note(const char* s) { menuNote = s; menuNoteAt = millis(); }
+static bool noteShowing() { return *menuNote && millis() - menuNoteAt < 3000; }
+
+static const int MENU_HEAD = 36;
+static int menuRows() { return landscape() ? 3 : 6; }
+static int menuRowH() { return (H - MENU_HEAD) / menuRows(); }
+
+static const char* const DIRECTIONS[4] = { "Landscape", "Portrait", "Landscape 2", "Portrait 2" };    // 2 = upside down
+static const char* const ACCENTS[ACCENT_COLORS] = { "White", "Blue", "Indigo", "Green", "Amber", "Red", "None" };
+static const uint8_t NIGHT[] = { 10, 20, 30, 50, 70, 100 };
+static String nightText(int pct) { return pct >= 100 ? String("Don't dim") : String(pct) + "%"; }
+static String timeText(int m) { struct tm t = {}; t.tm_hour = m / 60; t.tm_min = m % 60; return fmtClock(t); }
+static int pickTime(int i) { return ((pickWhat == PICK_FROM ? 16 : 4) + i) * 60; }       // 4 pm to 11 pm, 4 am to 11 am
+
+static int menuCount() {
+  switch (menu) {
+    case MENU_MAIN:   return MAIN_ITEMS;
+    case MENU_PAGES:  return 5;
+    case MENU_SLOTS:  return SLOT_COUNT;
+    case MENU_SHOW:   return 5;
+    case MENU_UNITS:  return 5;
+    case MENU_DONGLE: return 1 + seenCount;
+    case MENU_PICK:
+      switch (pickWhat) {
+        case PICK_SLOT:   return M_COUNT;
+        case PICK_TZ:     return TZ_COUNT;
+        case PICK_ACCENT: return ACCENT_COLORS;
+        case PICK_NIGHT:  return sizeof NIGHT;
+        default:          return 8;
+      }
+    default: return 0;
+  }
+}
+
+static const char* menuTitle() {
+  switch (menu) {
+    case MENU_PAGES:  return "SCREENS";
+    case MENU_SLOTS:  return "MAIN SCREEN";
+    case MENU_SHOW:   return "DISPLAY";
+    case MENU_UNITS:  return "UNITS";
+    case MENU_DONGLE: return "DONGLE";
+    case MENU_SPLIT:  return "SPLIT TRIP";
+    case MENU_SETUP:  return "SETUP";
+    case MENU_ABOUT:  return "ABOUT";
+    case MENU_PICK: {
+      static const char* const T[] = { "", "TIME ZONE", "ACCENT", "AT NIGHT", "STARTS", "ENDS" };
+      return pickWhat == PICK_SLOT ? slotName(pickSlot) : T[pickWhat];
+    }
+    default: return "SETTINGS";
+  }
+}
+
+static const uint16_t PAGE_BITS[4] = { CARD_TRIP, CARD_BATTERY, CARD_CELLS, CARD_LINK };
+
+// chosen = the current choice in a list (gets a dot).
+static void menuItem(int i, String& label, String& value, bool& chosen) {
+  value = ""; chosen = false;
+  switch (menu) {
+    case MENU_MAIN:
+      switch (i) {
+        case ITEM_PAGES:  label = "Screens"; value = ">"; break;
+        case ITEM_SLOTS:  label = "Main screen"; value = ">"; break;
+        case ITEM_SHOW:   label = "Display"; value = ">"; break;
+        case ITEM_UNITS:  label = "Units, time"; value = ">"; break;
+        case ITEM_SPLIT:  label = "Split trip"; value = ">"; break;
+        case ITEM_DONGLE: label = "Dongle"; value = settings.dongleName.length() ? fitName(settings.dongleName) : String("auto"); break;
+        case ITEM_WIFI:   label = "Wi-Fi"; value = netStatus.staOn ? (netStatus.onHotspot ? "hotspot" : "home") : netJoining() ? "joining..." : "connect"; break;
+        case ITEM_SETUP:  label = "Setup network"; value = ">"; break;
+        default:          label = "About"; value = String("v") + LEAFDASH_FW; break;
+      }
+      break;
+    case MENU_PAGES: {
+      static const char* const N[5] = { "Trip", "Battery", "Cells", "Link", "Charging" };
+      label = N[i];
+      value = (i < 4 ? (settings.cards & PAGE_BITS[i]) != 0 : settings.chargeScreen) ? "On" : "Off";
+      break;
+    }
+    case MENU_SLOTS: label = slotName(i); value = metricMenu(settings.slots[i]); break;
+    case MENU_SHOW:
+      switch (i) {
+        case 0:  label = "Direction"; value = DIRECTIONS[settings.screenRot & 3]; break;
+        case 1:  label = "Accent color"; value = ACCENTS[settings.accent < ACCENT_COLORS ? settings.accent : 0]; break;
+        case 2:  label = "At night"; value = nightText(settings.nightPct); break;
+        case 3:  label = "Night starts"; value = timeText(settings.nightFrom); break;
+        default: label = "Night ends"; value = timeText(settings.nightTo); break;
+      }
+      break;
+    case MENU_UNITS:
+      switch (i) {
+        case 0:  label = "Temperature"; value = settings.tempF ? "F" : "C"; break;
+        case 1:  label = "Distance"; value = settings.distUnits == ODO_KM ? "km" : settings.distUnits == ODO_MI ? "mi" : settings.carUnits == ODO_KM ? "car (km)" : "car (mi)"; break;
+        case 2:  label = "Clock"; value = settings.clock24 ? "24 hour" : "12 hour"; break;
+        case 3:  label = "Date"; value = settings.dateFmt == 1 ? "D/M/Y" : settings.dateFmt == 2 ? "Y-M-D" : "M/D/Y"; break;
+        default: { const int k = tzIndex(settings.tz); label = "Time zone"; value = k >= 0 ? TZ_CHOICES[k].name : "custom"; break; }
+      }
+      break;
+    case MENU_DONGLE:
+      if (i == 0) { label = "Automatic"; chosen = !settings.dongleMac.length(); }
+      else if (i <= seenCount) {
+        const SeenDevice& d = seenDevices[i - 1];
+        label = fitName(d.name); chosen = d.addr.equalsIgnoreCase(settings.dongleMac);
+        if (d.obd && !chosen) value = "OBD";
+      }
+      break;
+    case MENU_PICK:
+      switch (pickWhat) {
+        case PICK_SLOT:   label = metricMenu(METRIC_ORDER[i]); chosen = settings.slots[pickSlot] == METRIC_ORDER[i]; break;
+        case PICK_TZ:     label = TZ_CHOICES[i].name; chosen = tzIndex(settings.tz) == i; break;
+        case PICK_ACCENT: label = ACCENTS[i]; chosen = settings.accent == i; break;
+        case PICK_NIGHT:  label = nightText(NIGHT[i]); chosen = settings.nightPct == NIGHT[i]; break;
+        case PICK_FROM:   label = timeText(pickTime(i)); chosen = settings.nightFrom == pickTime(i); break;
+        case PICK_TO:     label = timeText(pickTime(i)); chosen = settings.nightTo == pickTime(i); break;
+      }
+      break;
+    default: break;
+  }
+}
+
+static void menuOpen(MenuLevel m) { menu = m; menuFirst = 0; menuNote = ""; }
+// Opens a list of choices on the page with the current one.
+static void openPick(PickWhat w) {
+  pickWhat = w;
+  menuOpen(MENU_PICK);
+  for (int i = 0; i < menuCount(); i++) {
+    String l, v; bool chosen;
+    menuItem(i, l, v, chosen);
+    if (chosen) menuFirst = i / menuRows() * menuRows();
+  }
+}
+static void menuClose() {
+  if (menu == MENU_DONGLE) pickerActive = false;
+  menu = MENU_NONE;
+}
+static void menuBack() {
+  if (menu == MENU_MAIN) { menuClose(); return; }
+  if (menu == MENU_DONGLE) pickerActive = false;
+  int from = -1;                           // the row we came from, so its page of rows shows again
+  MenuLevel to = MENU_MAIN;
+  switch (menu) {
+    case MENU_PAGES: from = ITEM_PAGES; break;   case MENU_SLOTS: from = ITEM_SLOTS; break;
+    case MENU_SHOW:  from = ITEM_SHOW; break;    case MENU_UNITS: from = ITEM_UNITS; break;
+    case MENU_SPLIT: from = ITEM_SPLIT; break;   case MENU_DONGLE: from = ITEM_DONGLE; break;
+    case MENU_SETUP: from = ITEM_SETUP; break;   case MENU_ABOUT: from = ITEM_ABOUT; break;
+    default:
+      to = pickWhat == PICK_SLOT ? MENU_SLOTS : pickWhat == PICK_TZ ? MENU_UNITS : MENU_SHOW;
+      from = pickWhat == PICK_SLOT ? pickSlot : pickWhat == PICK_TZ ? 4 : pickWhat - PICK_ACCENT + 1;
+  }
+  menuOpen(to);
+  menuFirst = from / menuRows() * menuRows();
+}
+
+static void turnScreen() {                 // after settings.screenRot changed
+  const bool wide = (settings.screenRot & 1) == 0;
+  W = wide ? lcd::PANEL_H : lcd::PANEL_W;
+  H = wide ? lcd::PANEL_W : lcd::PANEL_H;
+  lcd::turn(panelRotation());
+  redrawAll = true;
+}
+
+static void startSetup() {                 // restarts
+  const bool hadTrip = tripLive.active;
+  if (hadTrip) tripEnd("setup network");
+  message("Starting setup...", hadTrip ? "Trip saved" : "One moment");
+  settingsRequestSetup();
+}
+
+static void menuTapItem(int i) {
+  switch (menu) {
+    case MENU_MAIN:
+      switch (i) {
+        case ITEM_PAGES: menuOpen(MENU_PAGES); break;
+        case ITEM_SLOTS: menuOpen(MENU_SLOTS); break;
+        case ITEM_SHOW:  menuOpen(MENU_SHOW); break;
+        case ITEM_UNITS: menuOpen(MENU_UNITS); break;
+        case ITEM_SPLIT:
+          if (!tripLive.active) note("No trip running");
+          else if (tripLive.moving) note("Park first");
+          else menuOpen(MENU_SPLIT);
+          break;
+        case ITEM_DONGLE:
+          if (tripLive.active) note("Not during a trip");
+          else { menuOpen(MENU_DONGLE); pickerActive = true; }
+          break;
+        case ITEM_WIFI:
+          if (netStatus.staOn) note("Connected");
+          else { netRetry(); note("Connecting..."); }
+          break;
+        case ITEM_SETUP:
+          if (tripLive.moving) note("Park first"); else menuOpen(MENU_SETUP);
+          break;
+        case ITEM_ABOUT: menuOpen(MENU_ABOUT); break;
+      }
+      return;
+    case MENU_PAGES:
+      if (i < 4) settings.cards ^= PAGE_BITS[i]; else settings.chargeScreen = !settings.chargeScreen;
+      if (page != PAGE_MAIN && !(settings.cards & PAGE_CARD[page])) page = PAGE_MAIN;
+      break;
+    case MENU_SLOTS: pickSlot = i; openPick(PICK_SLOT); return;
+    case MENU_SHOW:
+      if (i) { openPick((PickWhat)(PICK_ACCENT + i - 1)); return; }
+      settings.screenRot = (settings.screenRot + 1) & 3;
+      turnScreen();                        // Direction is the first row, so it stays in view
+      menuFirst = 0;
+      break;
+    case MENU_UNITS:
+      switch (i) {
+        case 0: settings.tempF = !settings.tempF; break;
+        case 1: settings.distUnits = (settings.distUnits + 1) % 3; break;
+        case 2: settings.clock24 = !settings.clock24; break;
+        case 3: settings.dateFmt = (settings.dateFmt + 1) % 3; break;
+        default: openPick(PICK_TZ); return;
+      }
+      break;
+    case MENU_DONGLE:
+      if (i == 0) chooseDongle("", "");
+      else if (i <= seenCount) chooseDongle(seenDevices[i - 1].addr, seenDevices[i - 1].name);
+      menuBack();
+      return;
+    case MENU_PICK:
+      switch (pickWhat) {
+        case PICK_SLOT:   settings.slots[pickSlot] = METRIC_ORDER[i]; break;
+        case PICK_TZ:     settings.tz = TZ_CHOICES[i].posix; settingsApplyTimezone(); break;
+        case PICK_ACCENT: settings.accent = i; break;
+        case PICK_NIGHT:  settings.nightPct = NIGHT[i]; break;
+        case PICK_FROM:   settings.nightFrom = pickTime(i); break;
+        case PICK_TO:     settings.nightTo = pickTime(i); break;
+      }
+      menuBack();
+      break;
+    default: return;
+  }
+  settingsSave();
+}
+
+static bool menuAsks() { return menu == MENU_SPLIT || menu == MENU_SETUP; }   // text with two buttons
+static const int BUTTON_H = 44;
+
+static void menuTap(int x, int y) {
+  if (y < MENU_HEAD + 4) {
+    if (x < W * 6 / 10 || menuCount() <= menuRows()) { menuBack(); return; }
+    menuFirst += menuRows();
+    if (menuFirst >= menuCount()) menuFirst = 0;
+    return;
+  }
+  if (menu == MENU_ABOUT) { menuBack(); return; }
+  if (menuAsks()) {
+    if (y < H - BUTTON_H - 6) return;
+    if (x < W / 2) { menuBack(); return; }
+    if (menu == MENU_SETUP) { if (tripLive.moving) { menuBack(); note("Park first"); } else startSetup(); return; }
+    menuClose();
+    if (tripLive.active && !tripLive.moving) tripNew();      // re-checked: may have shifted out of Park meanwhile
+    return;
+  }
+  const int i = menuFirst + (y - MENU_HEAD) / menuRowH();
+  if ((y - MENU_HEAD) / menuRowH() < menuRows() && i < menuCount()) menuTapItem(i);
+}
+
+static void button(int x, int w, const char* s, Color c) {
+  const int y = H - BUTTON_H - 2;
+  noteBox(x, y, w, BUTTON_H, "[button box]");
+  fillRect(x, y, w, BUTTON_H, c);
+  fillRect(x + 1, y + 1, w - 2, BUTTON_H - 2, BLACK);
+  textAt(x + w / 2, y + (BUTTON_H + 16) / 2, s, MEDIUM, w - 8);
+}
+
+static void drawMenu() {
+  const int count = menuCount(), rows = menuRows(), h = menuRowH();
+  if (menuFirst >= std::max(1, count)) menuFirst = 0;        // the dongle list got shorter
+  noteBox(0, 0, W, MENU_HEAD, "[header box]");
+  text(MEDIUM, EDGE, 24, "<", ACCENT);
+  int right = W - EDGE;
+  if (count > rows && !noteShowing()) {
+    const String more = String(menuFirst / rows + 1) + "/" + String((count + rows - 1) / rows) + " >";
+    right -= textWidth(MEDIUM, more);
+    text(MEDIUM, right, 24, more, ACCENT);
+    right -= 6;
+  }
+  const String title = noteShowing() ? menuNote : menuTitle();
+  Font f = fitFont(MEDIUM, title, right - 22);
+  text(f, 22, 24, fitText(f, title, right - 22), noteShowing() ? AMBER : GREY);
+  divider(MENU_HEAD - 2);
+
+  if (menu == MENU_ABOUT) {
+    const uint32_t up = millis() / 60000;
+    const Line l[5] = {
+      { "Firmware", String(LEAFDASH_FW) + ", " + LEAFDASH_GIT }, { "Built", __DATE__ }, { "Display", "Waveshare C6" },
+      { "Free memory", String((unsigned)(ESP.getFreeHeap() / 1024)) + " KB" },
+      { "Running", String((unsigned)(up / 60)) + " h " + String((unsigned)(up % 60)) + " min" },
+    };
+    fiveRows(l, MENU_HEAD);
+    return;
+  }
+  if (menuAsks()) {
+    const bool split = menu == MENU_SPLIT;
+    static const char* const WIDE[2][2] = { { "Restarts with its own Wi-Fi,", "for settings from your phone." }, { "Ends and saves this trip here.", "A new trip starts right away." } };
+    static const char* const TALL[2][4] = { { "Restarts with its", "own Wi-Fi, for", "settings from", "your phone." }, { "Ends and saves", "this trip here.", "A new trip starts", "right away." } };
+    const int n = landscape() ? 2 : 4;
+    for (int i = 0; i < n; i++) text(ROW, EDGE, MENU_HEAD + 24 + 26 * i, landscape() ? WIDE[split][i] : TALL[split][i], GREY);
+    if (!split && tripLive.active) textAt(W / 2, MENU_HEAD + 24 + 26 * n + (landscape() ? 0 : 10), "This trip is saved first.", MEDIUM, W - 2 * EDGE);
+    button(EDGE, W / 2 - EDGE - 3, "Cancel", GREY);
+    button(W / 2 + 3, W / 2 - EDGE - 3, split ? "Split" : "Start", ACCENT);
+    return;
+  }
+  for (int r = 0; r < rows && menuFirst + r < count; r++) {
+    const int y = MENU_HEAD + r * h, room = W - 2 * EDGE;
+    if (r) fillRect(EDGE, y, room, 1, TRACK);
+    String label, value; bool chosen;
+    menuItem(menuFirst + r, label, value, chosen);
+    const bool list = menu == MENU_PICK || menu == MENU_DONGLE;
+    const int lw = textWidth(ROW, label), vw = textWidth(MEDIUM, value);
+    if (lw + vw + 10 <= room) {
+      text(ROW, EDGE, y + (h + 16) / 2, label, list ? WHITE : GREY);
+      if (value.length()) text(MEDIUM, W - EDGE - vw, y + (h + 16) / 2, value);
+    } else {                               // too long for one line: value underneath
+      text(ROW, EDGE, y + 18, label, list ? WHITE : GREY);
+      Font g = fitFont(MEDIUM, value, room);
+      text(g, W - EDGE - textWidth(g, value), y + 43, fitText(g, value, room));
+    }
+    if (chosen) disc(W - EDGE - 8, y + h / 2, 5, ACCENT);
+  }
+  if (menu == MENU_DONGLE && !seenCount) text(ROW, EDGE, MENU_HEAD + h + (h + 16) / 2, "Searching...", GREY);
 }
 
 // Same rules as the other screens: data while a trip runs, "Trip saved" after
 // Park, a status screen at power-on. A tap shows the pages for 30 s.
-enum Mode : uint8_t { MODE_DATA, MODE_SAVED, MODE_STATUS, MODE_SETUP, MODE_CHARGE, MODE_MESSAGE };
+enum Mode : uint8_t { MODE_DATA, MODE_SAVED, MODE_STATUS, MODE_SETUP, MODE_CHARGE, MODE_MENU, MODE_MESSAGE };
 static uint32_t wakeUntil = 0;
 static const char *messageBig = "", *messageSmall = "";
 
 static Mode currentMode() {
   static bool tripSeen = false;
   if (netSetupMode()) return MODE_SETUP;
+  if (menu != MENU_NONE) return MODE_MENU;
   if (wakeUntil && (int32_t)(wakeUntil - millis()) > 0) return MODE_DATA;
   if (settings.chargeScreen && chargeLive.active) return MODE_CHARGE;
   if (tripLive.active) { tripSeen = true; return tripLive.savedInPark ? MODE_SAVED : MODE_DATA; }
@@ -700,6 +1050,7 @@ static void drawStrip(Mode mode) {
     case MODE_STATUS: drawStatus(); return;
     case MODE_SAVED:  drawSaved();  return;
     case MODE_CHARGE: drawCharge(); return;
+    case MODE_MENU:   drawMenu();   return;
     case MODE_MESSAGE:
       centered(H / 2 - 4, messageBig, LARGE);
       centered(H / 2 + 26, messageSmall, LABEL, GREY);
@@ -728,10 +1079,11 @@ static void render(Mode mode) {
 #endif
     uint32_t h = 2166136261u;                                // FNV-1a
     for (int i = 0; i < W * rows; i++) h = (h ^ strip[i]) * 16777619u;
-    if (h == shown[s]) continue;
+    if (h == shown[s] && !redrawAll) continue;
     shown[s] = h;
     lcd::show(strip, stripTop, W, rows);
   }
+  redrawAll = false;
 }
 
 static void message(const char* a, const char* b) { messageBig = a; messageSmall = b; render(MODE_MESSAGE); }
@@ -739,18 +1091,17 @@ static void message(const char* a, const char* b) { messageBig = a; messageSmall
 // =====================================================================
 // Touch and button
 // =====================================================================
-static const uint32_t HOLD_MS = 5000;
+static const uint32_t MENU_HOLD_MS = 800;  // finger: settings menu
+static const uint32_t HOLD_MS = 5000;      // BOOT button: setup network (in setup, finger or button: leave)
 
-// On the right two thirds of the screen, as it is turned now?
-static bool onNextSide(int x, int y) {
-  int sx = 0;
+// Where the finger is on the screen as it is turned now.
+static void toScreen(int x, int y, int& sx, int& sy) {
   switch (panelRotation()) {               // same turns as Waveshare's touch code
-    case 0: sx = lcd::PANEL_W - 1 - x; break;
-    case 1: sx = y; break;
-    case 2: sx = x; break;
-    case 3: sx = lcd::PANEL_H - 1 - y; break;
+    case 0:  sx = lcd::PANEL_W - 1 - x; sy = y; break;
+    case 1:  sx = y; sy = x; break;
+    case 2:  sx = x; sy = lcd::PANEL_H - 1 - y; break;
+    default: sx = lcd::PANEL_H - 1 - y; sy = lcd::PANEL_W - 1 - x; break;
   }
-  return sx >= W / 3;
 }
 
 static void tap(bool next) {
@@ -763,9 +1114,12 @@ static void tap(bool next) {
 // Returns true while something is pressed long enough to show the hold message.
 static bool readInput(bool& redraw) {
   static uint32_t lastRead = 0, downAt = 0;
-  static bool down = false, next = true;
+  static bool down = false, byButton = false, handled = false;
+  static int sx = 0, sy = 0;
   static uint8_t misses = 0;
-  if (millis() - lastRead < 30) return down && millis() - downAt > 1500;
+  auto holding = [&]() { return down && (byButton || netSetupMode()) && millis() - downAt > 1500; };
+  if (menu != MENU_NONE && !down && millis() - menuUsedAt > MENU_MS) { menuClose(); redraw = true; }
+  if (millis() - lastRead < 30) return holding();
   lastRead = millis();
   int x = 0, y = 0;
   const bool button = digitalRead(BUTTON_PIN) == LOW;
@@ -773,17 +1127,33 @@ static bool readInput(bool& redraw) {
   if (lcd::touchEvent || down) { lcd::touchEvent = false; finger = lcd::touchRead(x, y); }
   if (button || finger) {
     misses = 0;
-    if (!down) { down = true; downAt = millis(); next = button || onNextSide(x, y); }
-    if (millis() - downAt > HOLD_MS) {
+    if (!down) {
+      down = true; handled = false; downAt = millis(); byButton = button;
+      if (finger) toScreen(x, y, sx, sy);
+    }
+    const uint32_t held = millis() - downAt;
+    if ((byButton || netSetupMode()) && held > HOLD_MS) {
       if (netSetupMode()) { message("Leaving setup...", ""); ESP.restart(); }
-      message("Starting setup...", "One moment");
-      settingsRequestSetup();              // restarts
+      if (menu != MENU_NONE) menuClose();
+      startSetup();
+    } else if (!byButton && !netSetupMode() && !handled && menu == MENU_NONE && held > MENU_HOLD_MS) {
+      menuOpen(MENU_MAIN);
+      menuUsedAt = millis();
+      handled = true;                      // letting go isn't a tap
+      redraw = true;
     }
   } else if (down && ++misses >= 3) {      // three empty reads: really let go
     down = false;
-    if (millis() - downAt < 1500) { tap(next); redraw = true; }
+    redraw = true;
+    if (handled) return false;
+    if (menu != MENU_NONE) {
+      menuUsedAt = millis();
+      if (byButton) { if (millis() - downAt < 1500) menuBack(); }
+      else menuTap(sx, sy);
+      if (menu == MENU_NONE) wakeUntil = millis() + 30000;   // back to the pages
+    } else if (millis() - downAt < 1500) tap(byButton || sx >= W / 3);
   }
-  return down && millis() - downAt > 1500;
+  return holding();
 }
 
 // Called from the main loop and from inside blocking waits.
