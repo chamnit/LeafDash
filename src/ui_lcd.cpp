@@ -170,11 +170,13 @@ static uint8_t panelRotation() {           // setting -> lcd::begin()
 }
 static void noteBox(int x, int y, int w, int h, const char* s) { if (!stripTop) logBox(x, y, w, h, s); }   // layout test only
 
-// Colors are 0xRRGGBB. Kept quiet on purpose: white numbers, grey labels, one
-// accent. AMBER and RED only when something needs a look.
+// Colors are 0xRRGGBB, matched to the 2013-2017 Leaf's own dash (sampled from a
+// night photo): sky blue fading to deep blue, cool white, an indigo glow, and
+// red at the limits. AMBER is for warnings that aren't urgent.
 typedef uint32_t Color;
-static const Color BLACK = 0x000000, WHITE = 0xF2F5F7, GREY = 0x8A98A3, TRACK = 0x20272E,
-                   TILE = 0x181C20, ACCENT = 0x6FCFB5, AMBER = 0xE8B04A, RED = 0xE5695E;
+static const Color BLACK = 0x000000, WHITE = 0xEDFCFF, GREY = 0x8CA3B8, TRACK = 0x141A34,
+                   TILE = 0x0C1028, INDIGO = 0x2A2C9E, ACCENT = 0x24B0DE, DEEP = 0x0F5195,
+                   AMBER = 0xFFB020, RED = 0xE72F39;
 
 // a to b, t = 0..256.
 static Color mix(Color a, Color b, int t) {
@@ -237,28 +239,28 @@ static int angleOf(int dx, int dy) {
   if (dx < 0) a = 2048 - a;
   return (dy < 0 ? 4096 - a : a) & 4095;
 }
-// Gauge ring, open at the bottom (three quarters of a turn). level = 0..256
-// lights it up to there; it gets a little brighter toward the end.
-static void ring(int cx, int cy, int r, int thick, int level, Color c) {
+// Gauge ring in segments, open at the bottom (three quarters of a turn), like the
+// dash's charge gauge: lit part white on the outside, fading inward.
+// level = 0..256 lights it up to there. redEnd marks the empty end in red.
+static void ring(int cx, int cy, int r, int thick, int level, Color c, bool redEnd = false, int segments = 12) {
   noteBox(cx - r, cy - r, 2 * r + 1, 2 * r + 1, "[ring box]");
-  const Color dim = mix(BLACK, c, 130);
-  const int lit = level * 3072 / 256, r16 = r * 16, in16 = (r - thick) * 16;
+  const Color far = c == ACCENT ? DEEP : mix(BLACK, c, 130);
+  const int lit = level * 3072 / 256, r16 = r * 16, in16 = (r - thick) * 16, seg = 3072 / segments, px = 652 / r;   // px = one pixel along the ring
   for (int j = std::max(cy - r, stripTop); j <= std::min(cy + r, stripEnd - 1); j++)
     for (int i = cx - r; i <= cx + r; i++) {
       const int dx = i - cx, dy = j - cy, d2 = dx * dx + dy * dy;
       if (d2 > (r + 1) * (r + 1) || d2 < (r - thick - 1) * (r - thick - 1)) continue;
       const int along = (angleOf(dx, dy) - 1536) & 4095;     // from the lower left, clockwise
       if (along > 3072) continue;
-      dot(i, j, along >= lit ? TRACK : mix(dim, c, along * 256 / std::max(1, lit)), std::min(inside(d2, r16), 255 - inside(d2, in16)));
+      const int d16 = root(d2 * 256), m = along % seg, toGap = std::min(m, seg - m);
+      Color k = along >= lit ? TRACK : mix(far, c, (d16 - in16) * 256 / ((thick - 2) * 16));
+      if (along < lit || (redEnd && along < seg)) {          // outer edge, 3 pixels
+        const int edge = std::max(0, std::min(256, (d16 - r16 + 48) * 16));
+        k = mix(k, redEnd && along < seg ? RED : WHITE, edge);
+      }
+      const int a = std::max(0, std::min(255, std::min((r16 - d16 + 8) * 16, (d16 - in16 + 8) * 16)));
+      dot(i, j, k, a * std::max(0, std::min(256, (toGap - px) * 256 / px)) / 256);
     }
-  // Round ends
-  auto end = [&](int along, Color k) {
-    const float a = (1536 + along) * 2 * (float)M_PI / 4096, m = r - thick / 2.0f;
-    disc(cx + lroundf(m * cosf(a)), cy + lroundf(m * sinf(a)), thick / 2, k);
-  };
-  end(3072, level >= 256 ? c : TRACK);
-  end(0, level > 0 ? dim : TRACK);
-  if (level > 0) end(lit, c);
 }
 // Thick line with round ends.
 static void line(int x0, int y0, int x1, int y1, int r, Color c) {
@@ -370,10 +372,11 @@ static void header(const char* title) {
   noteBox(0, 0, W, HEAD, "[header box]");
   text(SMALL, 9, 17, title, GREY);
   heartbeat(W - 12, HEAD / 2);
+  fillRect(0, HEAD - 1, W, 1, INDIGO);
   if (!live()) text(LABEL, W - 22 - textWidth(LABEL, silentText()), 17, silentText(), AMBER);
 }
 
-// Power: out of the battery to the right (white), into it to the left (accent).
+// Power: out of the battery to the right, into it to the left.
 static void powerTile(int x, int y, int w, int h) {
   const bool ok = fresh(leaf.g2, leaf.g2At) && leaf.packV > 0 && fresh(leaf.g1, leaf.g1At);
   const float kw = ok ? livePowerKw() : 0;
@@ -382,12 +385,15 @@ static void powerTile(int x, int y, int w, int h) {
   text(LABEL, x + 9, y + 16, kw < 0 ? "Regen" : "Power", GREY);
   const String v = ok ? String((int)lroundf(fabsf(kw))) + " kW" : String("--");
   text(MEDIUM, x + w - 7 - textWidth(MEDIUM, v), y + 20, v, kw < 0 ? ACCENT : WHITE);
-  const int bx = x + 8, bw = w - 16, by = y + h - 9, zero = bw / 3;
-  fillRect(bx, by, bw, 3, 0x2A333B);
-  const int n = kw >= 0 ? std::min(bw - zero, (int)lroundf(kw / 80 * (bw - zero))) : std::min(zero, (int)lroundf(-kw / 30 * zero));
-  if (kw > 0) fillRect(bx + zero, by, n, 3, WHITE);
-  if (kw < 0) fillRect(bx + zero - n, by, n, 3, ACCENT);
-  fillRect(bx + zero, by - 2, 1, 7, GREY);
+  // A row of circles like the dash's power meter: 4 for regen (7.5 kW each), one
+  // for zero, 9 for power (9 kW each). The white dot shows where it is now.
+  const int pitch = (w - 20) / 13, x0 = x + (w - pitch * 13) / 2, cy = y + h - 9;
+  const int at = kw > 0 ? std::min(13, 4 + (int)lroundf(kw / 9)) : std::max(0, 4 - (int)lroundf(-kw / 7.5f));
+  for (int i = 0; i < 14; i++) {
+    disc(x0 + i * pitch, cy, 5, ACCENT);
+    disc(x0 + i * pitch, cy, 4, TILE);
+    if (ok && i == at) disc(x0 + i * pitch, cy, 2, WHITE);
+  }
 }
 
 // Number in the middle of a ring, what it is underneath, one more line in the gap.
@@ -432,7 +438,7 @@ static int socLevel() { return fresh(leaf.g1, leaf.g1At) ? std::max(0, std::min(
 // settings: two inside the ring, four tiles.
 static void drawMain() {
   const int cx = landscape() ? 84 : W / 2, cy = landscape() ? 88 : 86, r = 80;
-  ring(cx, cy, r, 7, socLevel(), chargeColor());
+  ring(cx, cy, r, 11, socLevel(), chargeColor(), true);
   heartbeat(10, 10);
   if (!live()) text(LABEL, 20, 15, String(silentText()).substring(0, 4), AMBER);
   String v, unit, suffix, small;
@@ -462,7 +468,7 @@ static void drawHealth() {
   header("BATTERY");
   const bool g1 = fresh(leaf.g1, leaf.g1At), g4 = fresh(leaf.g4, leaf.g4At);
   const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 6, g1 ? std::max(0, std::min(256, (int)lroundf(leaf.sohPct * 2.56f))) : 0, ACCENT);
+  ring(cx, cy, r, 10, g1 ? std::max(0, std::min(256, (int)lroundf(leaf.sohPct * 2.56f))) : 0, ACCENT);
   ringText(cx, cy, r, val(g1, String(leaf.sohPct, 1)), "% health", "");   // the battery's own SOH once read, else Ah / new Ah
   const Line l[] = {
     { "Hx", val(g1, String(leaf.hxPct, 1) + "%") },
@@ -494,7 +500,7 @@ static void drawTrip() {
   const bool effOk = distOk && kwh > 0.05f;
   const float eff = effOk ? dist / kwh : 0, full = distUnit() == ODO_KM ? 10 : 6;
   const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 6, std::max(0, std::min(256, (int)lroundf(eff / full * 256))), ACCENT);
+  ring(cx, cy, r, 10, std::max(0, std::min(256, (int)lroundf(eff / full * 256))), ACCENT);
   ringText(cx, cy, r, val(effOk, String(eff, 1)), String(distName()) + "/kWh", "");
   const Line l[] = {
     { "Distance", val(distOk, fmtDist(dist) + " " + distName()) },
@@ -506,7 +512,7 @@ static void drawTrip() {
 }
 
 // All 96 cells as bars, stretched between the lowest and highest. Two rows of
-// 48 in portrait. The lowest cell is amber.
+// 48 in portrait. The lowest cell is white.
 static void drawCells() {
   header("CELLS");
   const bool g2 = fresh(leaf.g2, leaf.g2At) && leaf.cellMax > 0;
@@ -519,7 +525,7 @@ static void drawCells() {
     const int range = std::max(1, leaf.cellMax - leaf.cellMin);
     const int up = std::max(0, std::min(range, (int)leaf.cells[i] - (int)leaf.cellMin));
     const int n = 10 + (bh - 10) * up / range, x = x0 + (i % per) * 3, bottom = top + (i / per) * (bh + gap) + bh;
-    fillRect(x, bottom - n, 2, n, i == low ? AMBER : mix(0x33544E, ACCENT, up * 256 / range));
+    fillRect(x, bottom - n, 2, n, i == low ? WHITE : mix(DEEP, ACCENT, up * 256 / range));
   }
   noteBox(x0, top - 6, per * 3, rows * bh + (rows - 1) * gap + 6, "[cells]");
   const String lo = val(g2, String((int)leaf.cellMin)), hi = val(g2, String((int)leaf.cellMax));
@@ -528,10 +534,10 @@ static void drawCells() {
   if (landscape()) {
     const int h = H - 2 - y;
     tile(3, y, 124, h, "Spread", spread);
-    tile(131, y, 84, h, "Low", lowest, AMBER);
+    tile(131, y, 84, h, "Low", lowest);
     tile(219, y, 98, h, "High", hi);
   } else {
-    const Line l[] = { { "Spread", spread }, { "Lowest", lowest, AMBER }, { "Low mV", lo }, { "High mV", hi } };
+    const Line l[] = { { "Spread", spread }, { "Lowest", lowest }, { "Low mV", lo }, { "High mV", hi } };
     tiles(l, 4, 3, y);
   }
 }
@@ -556,7 +562,7 @@ static void drawLink() {
 static void drawCharge() {
   header("CHARGING");
   const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 6, socLevel(), chargeColor());
+  ring(cx, cy, r, 10, socLevel(), chargeColor(), true);
   ringText(cx, cy, r, String(chargeLive.kw, 1), "kW", "");
   const Line l[] = {
     { "Charge", String(leaf.socPct, 1) + "%" },
@@ -569,9 +575,9 @@ static void drawCharge() {
 static void drawSaved() {
   const int cx = W / 2, cy = landscape() ? 52 : 110, r = landscape() ? 40 : 50;
   disc(cx, cy, r, ACCENT);
-  disc(cx, cy, r - 3, 0x11201C);
-  line(cx - r * 2 / 5, cy + 2, cx - r / 10, cy + r / 3, 2, ACCENT);
-  line(cx - r / 10, cy + r / 3, cx + r * 2 / 5, cy - r / 4, 2, ACCENT);
+  disc(cx, cy, r - 3, TILE);
+  line(cx - r * 2 / 5, cy + 2, cx - r / 10, cy + r / 3, 3, WHITE);
+  line(cx - r / 10, cy + r / 3, cx + r * 2 / 5, cy - r / 4, 3, WHITE);
   noteBox(cx - r, cy - r, 2 * r + 1, 2 * r + 1, "[tick]");
   centered(cy + r + 38, "Trip saved", landscape() ? BIG : LARGE);
   centered(cy + r + 66, "Safe to switch off", LABEL, GREY);
@@ -595,7 +601,7 @@ static void drawSetup() {
 static void drawStatus() {
   const int filled = linkState == LINK_SCAN ? 0 : linkState == LINK_CONNECT ? 1 : linkState == LINK_INIT ? 2 : 3;
   const int cx = W / 2, cy = landscape() ? 52 : 100, r = landscape() ? 42 : 56;
-  ring(cx, cy, r, 5, 24 + filled * 77, ACCENT);
+  ring(cx, cy, r, 8, filled * 256 / 3, ACCENT, false, 3);
   textAt(cx, cy + 9, String(filled) + "/3", MEDIUM, r);
   centeredName(cy + r + 24, settings.name.length() ? settings.name : String("LeafDash"), LARGE);
   const char* msg = "Loading data...";
