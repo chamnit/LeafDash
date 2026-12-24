@@ -338,10 +338,20 @@ static void centeredName(int y, const String& s, Font big) {
 // =====================================================================
 // Building blocks
 // =====================================================================
-// A value on a dark tile. Label beside the value, or above it on tall tiles.
-static void tile(int x, int y, int w, int h, const String& label, const String& value, Color c = WHITE) {
+// Dark tile with a slim red edge on the left.
+static void panel(int x, int y, int w, int h) {
   noteBox(x, y, w, h, "[tile box]");
   box(x, y, w, h, 6, TILE);
+  fillRect(x, y + 7, 2, h - 14, RED);
+}
+// Line under a page title: red, fading into the dash's indigo.
+static void divider(int y) {
+  for (int i = 0; i < W; i++) fillRect(i, y, 1, 2, mix(RED, INDIGO, (i - W / 5) * 256 / (W / 2)));
+}
+
+// A value on a dark tile. Label beside the value, or above it on tall tiles.
+static void tile(int x, int y, int w, int h, const String& label, const String& value, Color c = WHITE) {
+  panel(x, y, w, h);
   if (h >= 42) {
     text(LABEL, x + 9, y + 17, fitText(LABEL, label, w - 16), GREY);
     Font f = fitFont(h >= 60 ? LARGE : MEDIUM, value, w - 16);
@@ -372,7 +382,7 @@ static void header(const char* title) {
   noteBox(0, 0, W, HEAD, "[header box]");
   text(SMALL, 9, 17, title, GREY);
   heartbeat(W - 12, HEAD / 2);
-  fillRect(0, HEAD - 1, W, 1, INDIGO);
+  divider(HEAD - 2);
   if (!live()) text(LABEL, W - 22 - textWidth(LABEL, silentText()), 17, silentText(), AMBER);
 }
 
@@ -380,8 +390,7 @@ static void header(const char* title) {
 static void powerTile(int x, int y, int w, int h) {
   const bool ok = fresh(leaf.g2, leaf.g2At) && leaf.packV > 0 && fresh(leaf.g1, leaf.g1At);
   const float kw = ok ? livePowerKw() : 0;
-  noteBox(x, y, w, h, "[tile box]");
-  box(x, y, w, h, 6, TILE);
+  panel(x, y, w, h);
   text(LABEL, x + 9, y + 16, kw < 0 ? "Regen" : "Power", GREY);
   const String v = ok ? String((int)lroundf(fabsf(kw))) + " kW" : String("--");
   text(MEDIUM, x + w - 7 - textWidth(MEDIUM, v), y + 20, v, kw < 0 ? ACCENT : WHITE);
@@ -586,13 +595,12 @@ static void drawSaved() {
 static void drawSetup() {
   noteBox(0, 0, W, HEAD, "[header box]");
   text(SMALL, 9, 17, "LEAFDASH SETUP", GREY);
+  divider(HEAD - 2);
   const int h = landscape() ? 54 : 84, y1 = HEAD + (landscape() ? 5 : 16), y2 = y1 + h + (landscape() ? 5 : 14);
-  noteBox(4, y1, W - 8, h, "[tile box]");
-  box(4, y1, W - 8, h, 6, TILE);
+  panel(4, y1, W - 8, h);
   textAt(W / 2, y1 + 17, "1. Join this Wi-Fi", LABEL, W - 24, GREY);
   centeredName(y1 + (landscape() ? 41 : 54), netStatus.apName, MEDIUM);
-  noteBox(4, y2, W - 8, h, "[tile box]");
-  box(4, y2, W - 8, h, 6, TILE);
+  panel(4, y2, W - 8, h);
   textAt(W / 2, y2 + 17, "2. Open in a browser", LABEL, W - 24, GREY);
   textAt(W / 2, y2 + (landscape() ? 41 : 54), "192.168.4.1", MEDIUM, W - 24);
   centered(H - 7, "Hold to cancel", LABEL, GREY);
