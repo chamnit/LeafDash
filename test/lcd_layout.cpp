@@ -15,6 +15,8 @@ static bool SETUP = false, HAVE_TRIP = true;
 bool netSetupMode() { return SETUP; }
 String netShortText() { return "hotspot 172.20.10.13"; }
 void settingsRequestSetup() {}
+uint32_t storageTotalKB() { return 5000; }
+uint32_t storageUsedKB() { return 4999; }
 bool clockValid() { return true; }
 uint32_t clockNow() { return 1764340000; }
 uint32_t storageTripCount() { return HAVE_TRIP ? 1234 : 0; }

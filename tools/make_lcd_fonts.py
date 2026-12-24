@@ -15,8 +15,8 @@ from PIL import Image, ImageDraw, ImageFont
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "lcd_fonts.h")
 # name, weight (400 = regular, 700 = bold), width (100 = normal, 75 = narrowest),
 # height of a capital letter in pixels
-SIZES = [("LABEL", 500, 84, 11), ("SMALL", 600, 84, 11), ("MID", 600, 84, 13), ("MEDIUM", 600, 84, 15),
-         ("LARGE", 600, 86, 21), ("BIG", 600, 86, 31), ("HUGE", 600, 86, 37)]
+SIZES = [("LABEL", 500, 84, 11), ("SMALL", 650, 84, 11), ("MID", 650, 84, 13), ("ROW", 450, 86, 16), ("MEDIUM", 650, 86, 16),
+         ("LARGE", 650, 88, 23), ("BIG", 650, 88, 34), ("HUGE", 650, 88, 46)]
 
 
 def load(path, weight, width, cap):
