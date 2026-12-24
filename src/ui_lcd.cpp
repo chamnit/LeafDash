@@ -170,11 +170,11 @@ static uint8_t panelRotation() {           // setting -> lcd::begin()
 }
 static void noteBox(int x, int y, int w, int h, const char* s) { if (!stripTop) logBox(x, y, w, h, s); }   // layout test only
 
-// Colors are 0xRRGGBB.
+// Colors are 0xRRGGBB. Kept quiet on purpose: white numbers, grey labels, one
+// accent. AMBER and RED only when something needs a look.
 typedef uint32_t Color;
-static const Color BLACK = 0x000000, WHITE = 0xFFFFFF, GREY = 0x9FB0BC, TRACK = 0x26303A,
-                   GREEN = 0x2EE59D, CYAN = 0x22D3EE, BLUE = 0x5B9DFF, VIOLET = 0xA78BFA,
-                   PINK = 0xFF6FB5, AMBER = 0xFFC233, ORANGE = 0xFF8A3D, RED = 0xFF5252;
+static const Color BLACK = 0x000000, WHITE = 0xF2F5F7, GREY = 0x8A98A3, TRACK = 0x20272E,
+                   TILE = 0x181C20, ACCENT = 0x6FCFB5, AMBER = 0xE8B04A, RED = 0xE5695E;
 
 // a to b, t = 0..256.
 static Color mix(Color a, Color b, int t) {
@@ -184,13 +184,11 @@ static Color mix(Color a, Color b, int t) {
   const int l = (a & 255) + ((int)(b & 255) - (int)(a & 255)) * t / 256;
   return (Color)r << 16 | (Color)g << 8 | (Color)l;
 }
-// Low to high: red, amber, green, cyan. t = 0..256.
-static Color levelColor(int t) {
-  return t < 64 ? mix(RED, AMBER, t * 4) : t < 128 ? mix(AMBER, GREEN, (t - 64) * 4) : mix(GREEN, CYAN, (t - 128) * 2);
-}
-// Pack temperature: blue at 0 C, green at 20, amber at 35, red from 50.
-static Color tempColor(int c) {
-  return c < 20 ? mix(BLUE, GREEN, c * 256 / 20) : c < 35 ? mix(GREEN, AMBER, (c - 20) * 256 / 15) : mix(AMBER, RED, (c - 35) * 256 / 15);
+static Color chargeColor() { return leaf.socPct < 10 ? RED : leaf.socPct < 20 ? AMBER : ACCENT; }
+// Pack temperature: only stands out when hot (45 C and up) or freezing.
+static Color tempColor() {
+  if (!fresh(leaf.g4, leaf.g4At)) return WHITE;
+  return leaf.tMax >= 50 ? RED : leaf.tMax >= 45 || leaf.tMin <= -10 ? AMBER : WHITE;
 }
 
 // One pixel, a = 0 (nothing) to 255 (solid).
@@ -217,20 +215,14 @@ static void disc(int cx, int cy, int r, Color c) {
   for (int j = std::max(cy - r, stripTop); j <= std::min(cy + r, stripEnd - 1); j++)
     for (int i = cx - r; i <= cx + r; i++) dot(i, j, c, inside((i - cx) * (i - cx) + (j - cy) * (j - cy), r * 16));
 }
-// The screen has only 32 to 64 steps per color, so slow shading shows bands. A
-// fine fixed pattern of slightly brighter pixels hides them.
-static Color dither(Color c, int x, int y) {
-  static const uint8_t P[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-  const int d = P[(y & 3) * 4 + (x & 3)] / 2;                // 0..7, one step of red and blue
-  return (Color)std::min(255, (int)(c >> 16) + d) << 16 | (Color)std::min(255, (int)(c >> 8 & 255) + d / 2) << 8 | (Color)std::min(255, (int)(c & 255) + d);
-}
-// Rounded box, shading from color a on the left to b on the right.
-static void box(int x, int y, int w, int h, int r, Color a, Color b) {
+// Rounded box in one flat color. (Dark shading looks blotchy: the screen has
+// too few dark steps.)
+static void box(int x, int y, int w, int h, int r, Color c) {
   for (int j = std::max(y, stripTop); j < std::min(y + h, stripEnd); j++) {
     const int dy = j < y + r ? y + r - j : j >= y + h - r ? j - (y + h - r - 1) : 0;
     for (int i = x; i < x + w; i++) {
       const int dx = i < x + r ? x + r - i : i >= x + w - r ? i - (x + w - r - 1) : 0;
-      dot(i, j, a == b ? a : dither(mix(a, b, (i - x) * 256 / w), i, j), dx && dy ? inside(dx * dx + dy * dy, r * 16) : 255);
+      dot(i, j, c, dx && dy ? inside(dx * dx + dy * dy, r * 16) : 255);
     }
   }
 }
@@ -246,9 +238,10 @@ static int angleOf(int dx, int dy) {
   return (dy < 0 ? 4096 - a : a) & 4095;
 }
 // Gauge ring, open at the bottom (three quarters of a turn). level = 0..256
-// lights it up to there, in levelColor() or one color.
-static void ring(int cx, int cy, int r, int thick, int level, Color one = 0) {
+// lights it up to there; it gets a little brighter toward the end.
+static void ring(int cx, int cy, int r, int thick, int level, Color c) {
   noteBox(cx - r, cy - r, 2 * r + 1, 2 * r + 1, "[ring box]");
+  const Color dim = mix(BLACK, c, 130);
   const int lit = level * 3072 / 256, r16 = r * 16, in16 = (r - thick) * 16;
   for (int j = std::max(cy - r, stripTop); j <= std::min(cy + r, stripEnd - 1); j++)
     for (int i = cx - r; i <= cx + r; i++) {
@@ -256,17 +249,16 @@ static void ring(int cx, int cy, int r, int thick, int level, Color one = 0) {
       if (d2 > (r + 1) * (r + 1) || d2 < (r - thick - 1) * (r - thick - 1)) continue;
       const int along = (angleOf(dx, dy) - 1536) & 4095;     // from the lower left, clockwise
       if (along > 3072) continue;
-      const Color c = along >= lit ? TRACK : one ? one : levelColor(along * 256 / 3072);
-      dot(i, j, c, std::min(inside(d2, r16), 255 - inside(d2, in16)));
+      dot(i, j, along >= lit ? TRACK : mix(dim, c, along * 256 / std::max(1, lit)), std::min(inside(d2, r16), 255 - inside(d2, in16)));
     }
   // Round ends
-  auto end = [&](int along, Color c) {
+  auto end = [&](int along, Color k) {
     const float a = (1536 + along) * 2 * (float)M_PI / 4096, m = r - thick / 2.0f;
-    disc(cx + lroundf(m * cosf(a)), cy + lroundf(m * sinf(a)), thick / 2, c);
+    disc(cx + lroundf(m * cosf(a)), cy + lroundf(m * sinf(a)), thick / 2, k);
   };
-  end(3072, level >= 256 ? (one ? one : levelColor(256)) : TRACK);
-  end(0, level > 0 ? (one ? one : levelColor(0)) : TRACK);
-  if (level > 0) end(lit, one ? one : levelColor(level));
+  end(3072, level >= 256 ? c : TRACK);
+  end(0, level > 0 ? dim : TRACK);
+  if (level > 0) end(lit, c);
 }
 // Thick line with round ends.
 static void line(int x0, int y0, int x1, int y1, int r, Color c) {
@@ -344,88 +336,70 @@ static void centeredName(int y, const String& s, Font big) {
 // =====================================================================
 // Building blocks
 // =====================================================================
-// A value on a tinted tile. Label beside the value, or above it on tall tiles.
-static void tile(int x, int y, int w, int h, const String& label, const String& value, Color c) {
+// A value on a dark tile. Label beside the value, or above it on tall tiles.
+static void tile(int x, int y, int w, int h, const String& label, const String& value, Color c = WHITE) {
   noteBox(x, y, w, h, "[tile box]");
-  box(x, y, w, h, 7, mix(BLACK, c, 92), mix(BLACK, c, 40));
-  box(x, y + 6, 4, h - 12, 2, c, c);
-  const Color lc = mix(c, WHITE, 90);
+  box(x, y, w, h, 6, TILE);
   if (h >= 42) {
-    text(LABEL, x + 11, y + 17, fitText(LABEL, label, w - 16), lc);
+    text(LABEL, x + 9, y + 17, fitText(LABEL, label, w - 16), GREY);
     Font f = fitFont(h >= 60 ? LARGE : MEDIUM, value, w - 16);
     const String v = fitText(f, value, w - 16);
-    text(f, x + w - 7 - textWidth(f, v), y + h - 9, v);
+    text(f, x + w - 7 - textWidth(f, v), y + h - 9, v, c);
     return;
   }
-  text(LABEL, x + 11, y + h / 2 + 6, label, lc);
+  text(LABEL, x + 9, y + h / 2 + 6, label, GREY);
   const int room = w - 24 - textWidth(LABEL, label);
   Font f = fitFont(MEDIUM, value, room);
   const String v = fitText(f, value, room);
-  text(f, x + w - 7 - textWidth(f, v), y + h / 2 + 8, v);
+  text(f, x + w - 7 - textWidth(f, v), y + h / 2 + 8, v, c);
 }
 
 // Lights up with each fresh reading; amber when the car or dongle is silent.
 static bool live() { return leaf.g1 && millis() - leaf.g1At < 5000 && linkState == LINK_RUN; }
-static void heartbeat(int x, int y, Color on) {
+static void heartbeat(int x, int y) {
   static bool beat = false;
   static uint32_t beatAt = 0;
   if (leaf.g1At != beatAt) { beatAt = leaf.g1At; beat = !beat; }
-  disc(x, y, 5, !live() ? AMBER : beat ? on : mix(BLACK, on, 100));
-  noteBox(x - 5, y - 5, 11, 11, "[heartbeat]");
+  disc(x, y, 3, !live() ? AMBER : beat ? ACCENT : mix(BLACK, ACCENT, 90));
+  noteBox(x - 3, y - 3, 7, 7, "[heartbeat]");
 }
 static const char* silentText() { return linkState == LINK_RUN ? "no data" : linkText(); }
 
 static const int HEAD = 24;
-static void header(const char* title, Color c) {
+static void header(const char* title) {
   noteBox(0, 0, W, HEAD, "[header box]");
-  box(0, 0, W, HEAD, 0, mix(BLACK, c, 215), mix(BLACK, c, 60));
-  text(SMALL, 9, 17, title);
-  heartbeat(W - 12, HEAD / 2, WHITE);
-  if (!live()) text(LABEL, W - 24 - textWidth(LABEL, silentText()), 17, silentText());
+  text(SMALL, 9, 17, title, GREY);
+  heartbeat(W - 12, HEAD / 2);
+  if (!live()) text(LABEL, W - 22 - textWidth(LABEL, silentText()), 17, silentText(), AMBER);
 }
 
-// Power: out of the battery to the right (amber to red), into it to the left (green).
+// Power: out of the battery to the right (white), into it to the left (accent).
 static void powerTile(int x, int y, int w, int h) {
   const bool ok = fresh(leaf.g2, leaf.g2At) && leaf.packV > 0 && fresh(leaf.g1, leaf.g1At);
   const float kw = ok ? livePowerKw() : 0;
   noteBox(x, y, w, h, "[tile box]");
-  box(x, y, w, h, 7, 0x1B2430, 0x1B2430);
-  text(LABEL, x + 11, y + 16, kw < 0 ? "Regen" : "Power", GREY);
+  box(x, y, w, h, 6, TILE);
+  text(LABEL, x + 9, y + 16, kw < 0 ? "Regen" : "Power", GREY);
   const String v = ok ? String((int)lroundf(fabsf(kw))) + " kW" : String("--");
-  text(MEDIUM, x + w - 7 - textWidth(MEDIUM, v), y + 20, v, kw < 0 ? GREEN : WHITE);
+  text(MEDIUM, x + w - 7 - textWidth(MEDIUM, v), y + 20, v, kw < 0 ? ACCENT : WHITE);
   const int bx = x + 8, bw = w - 16, by = y + h - 9, zero = bw / 3;
-  box(bx, by, bw, 5, 2, TRACK, TRACK);
+  fillRect(bx, by, bw, 3, 0x2A333B);
   const int n = kw >= 0 ? std::min(bw - zero, (int)lroundf(kw / 80 * (bw - zero))) : std::min(zero, (int)lroundf(-kw / 30 * zero));
-  if (kw > 0) for (int i = 0; i < n; i++) fillRect(bx + zero + i, by, 1, 5, mix(AMBER, RED, i * 256 / (bw - zero)));
-  if (kw < 0) fillRect(bx + zero - n, by, n, 5, GREEN);
-  fillRect(bx + zero, by - 2, 2, 8, WHITE);
-}
-
-// Every kind of value has its own color, wherever it shows up.
-static Color metricColor(uint8_t id) {
-  switch (id) {
-    case M_KWH: case M_KWHMEAS: case M_SOC: case M_GIDS: case M_RANGE: return GREEN;
-    case M_SOH: return CYAN;
-    case M_HX: return BLUE;
-    case M_AH: case M_TIRES: return VIOLET;
-    case M_TEMP: return fresh(leaf.g4, leaf.g4At) ? tempColor(leaf.tMax) : GREY;
-    case M_SPREAD: case M_LOWCELL: case M_PACKV: case M_V12: return AMBER;
-    case M_POWER: case M_SPEED: return ORANGE;
-    case M_TIME: case M_DATE: return GREY;
-    default: return PINK;                  // everything about the trip
-  }
+  if (kw > 0) fillRect(bx + zero, by, n, 3, WHITE);
+  if (kw < 0) fillRect(bx + zero - n, by, n, 3, ACCENT);
+  fillRect(bx + zero, by - 2, 1, 7, GREY);
 }
 
 // Number in the middle of a ring, what it is underneath, one more line in the gap.
-static void ringText(int cx, int cy, int r, const String& big, const String& unit, const String& below, Color c) {
+static void ringText(int cx, int cy, int r, const String& big, const String& unit, const String& below) {
   Font f = fitFont(GIANT, big, r * 2 - 40);
   if (f == GIANT && r < 72) f = fitFont(BIG, big, r * 2 - 44);
   text(f, cx - textWidth(f, big) / 2, cy + capHeight(f) / 2 - 4, big);
-  textAt(cx, cy + 40, unit, SMALL, r + 24, c);
+  textAt(cx, cy + 40, unit, LABEL, r + 24, GREY);
   if (below.length()) textAt(cx, cy + r - 4, below, MEDIUM, r + 14);
 }
 
-struct Line { const char* label; String value; Color color; };
+struct Line { const char* label; String value; Color color = WHITE; };
 // Up to five tiles: a column beside the ring in landscape, two by two under it in portrait.
 static void tiles(const Line* l, int n, int x, int y) {
   const int gap = 4;
@@ -458,8 +432,8 @@ static int socLevel() { return fresh(leaf.g1, leaf.g1At) ? std::max(0, std::min(
 // settings: two inside the ring, four tiles.
 static void drawMain() {
   const int cx = landscape() ? 84 : W / 2, cy = landscape() ? 88 : 86, r = 80;
-  ring(cx, cy, r, 12, socLevel());
-  heartbeat(10, 10, GREEN);
+  ring(cx, cy, r, 7, socLevel(), chargeColor());
+  heartbeat(10, 10);
   if (!live()) text(LABEL, 20, 15, String(silentText()).substring(0, 4), AMBER);
   String v, unit, suffix, small;
   uint8_t id = settings.slots[SLOT_SMALL];
@@ -469,39 +443,39 @@ static void drawMain() {
   }
   id = settings.slots[SLOT_BIG];
   if (id != M_BLANK) metricValue(id, v, unit, suffix); else { v = ""; unit = ""; }
-  ringText(cx, cy, r, v, id == M_SOC ? String("% charge") : unit.length() ? unit : String(metricShort(id)), small, mix(metricColor(id), WHITE, 60));
+  ringText(cx, cy, r, v, id == M_SOC ? String("% charge") : unit.length() ? unit : String(metricShort(id)), small);
 
   Line l[4];
   const int room = landscape() ? 100 : 62;
   for (int i = 0; i < 4; i++) {
     id = settings.slots[SLOT_ROW1 + i];
-    if (id == M_BLANK) { l[i] = { nullptr, "", 0 }; continue; }
+    if (id == M_BLANK) { l[i] = { nullptr, "" }; continue; }
     const bool ok = metricValue(id, v, unit, suffix);
     if (ok && unit.length() && textWidth(MEDIUM, v + unit) + (landscape() ? textWidth(LABEL, metricShort(id)) - 20 : 0) <= room) v += unit;
-    l[i] = { metricShort(id), v, metricColor(id) };
+    l[i] = { metricShort(id), v, id == M_TEMP ? tempColor() : WHITE };
   }
   if (landscape()) { powerTile(171, 2, W - 174, 36); tiles(l, 4, 171, 42); }
   else             { powerTile(3, 172, W - 6, 36);   tiles(l, 4, 3, 212); }
 }
 
 static void drawHealth() {
-  header("BATTERY", CYAN);
+  header("BATTERY");
   const bool g1 = fresh(leaf.g1, leaf.g1At), g4 = fresh(leaf.g4, leaf.g4At);
   const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 11, g1 ? std::max(0, std::min(256, (int)lroundf(leaf.sohPct * 2.56f))) : 0, CYAN);
-  ringText(cx, cy, r, val(g1, String(leaf.sohPct, 1)), "% health", "", mix(CYAN, WHITE, 60));   // the battery's own SOH once read, else Ah / new Ah
+  ring(cx, cy, r, 6, g1 ? std::max(0, std::min(256, (int)lroundf(leaf.sohPct * 2.56f))) : 0, ACCENT);
+  ringText(cx, cy, r, val(g1, String(leaf.sohPct, 1)), "% health", "");   // the battery's own SOH once read, else Ah / new Ah
   const Line l[] = {
-    { "Hx", val(g1, String(leaf.hxPct, 1) + "%"), BLUE },
-    { "Capacity", val(g1, String(leaf.ah, 2) + "Ah"), VIOLET },
-    { "Temp", val(g4, fmtTemp(leaf.tMin) + "-" + fmtTemp(leaf.tMax) + tempUnit()), metricColor(M_TEMP) },
-    { "12V", val(g1 && leaf.v12 > 0, String(leaf.v12, 2) + "V"), AMBER },
+    { "Hx", val(g1, String(leaf.hxPct, 1) + "%") },
+    { "Capacity", val(g1, String(leaf.ah, 2) + "Ah") },
+    { "Temp", val(g4, fmtTemp(leaf.tMin) + "-" + fmtTemp(leaf.tMax) + tempUnit()), tempColor() },
+    { "12V", val(g1 && leaf.v12 > 0, String(leaf.v12, 2) + "V") },
   };
   tiles(l, 4, 160, landscape() ? HEAD + 4 : 186);
 }
 
 static void drawTrip() {
   const bool now = tripLive.active;
-  header(now ? "TRIP" : "LAST TRIP", PINK);
+  header(now ? "TRIP" : "LAST TRIP");
   bool distOk; float dist, kwh, soc; uint32_t mins;
   if (now) {
     distOk = tripLive.distanceKnown; dist = metresTo(tripLive.distanceM);
@@ -520,21 +494,21 @@ static void drawTrip() {
   const bool effOk = distOk && kwh > 0.05f;
   const float eff = effOk ? dist / kwh : 0, full = distUnit() == ODO_KM ? 10 : 6;
   const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 11, std::max(0, std::min(256, (int)lroundf(eff / full * 256))));
-  ringText(cx, cy, r, val(effOk, String(eff, 1)), String(distName()) + "/kWh", "", mix(PINK, WHITE, 60));
+  ring(cx, cy, r, 6, std::max(0, std::min(256, (int)lroundf(eff / full * 256))), ACCENT);
+  ringText(cx, cy, r, val(effOk, String(eff, 1)), String(distName()) + "/kWh", "");
   const Line l[] = {
-    { "Distance", val(distOk, fmtDist(dist) + " " + distName()), PINK },
-    { "Energy", String(kwh, 1) + " kWh", ORANGE },
-    { "Charge", (soc >= 0.05f ? String("-") : String("")) + String(fabsf(soc), 1) + "%", GREEN },
-    { "Time", String((unsigned)(mins / 60)) + "h " + String((unsigned)(mins % 60)) + "m", BLUE },
+    { "Distance", val(distOk, fmtDist(dist) + " " + distName()) },
+    { "Energy", String(kwh, 1) + " kWh" },
+    { "Charge", (soc >= 0.05f ? String("-") : String("")) + String(fabsf(soc), 1) + "%" },
+    { "Time", String((unsigned)(mins / 60)) + "h " + String((unsigned)(mins % 60)) + "m" },
   };
   tiles(l, 4, 160, landscape() ? HEAD + 4 : 186);
 }
 
-// All 96 cells as bars, stretched between the lowest and highest and colored
-// the same way. Two rows of 48 in portrait. A white tip marks the lowest cell.
+// All 96 cells as bars, stretched between the lowest and highest. Two rows of
+// 48 in portrait. The lowest cell is amber.
 static void drawCells() {
-  header("CELLS", AMBER);
+  header("CELLS");
   const bool g2 = fresh(leaf.g2, leaf.g2At) && leaf.cellMax > 0;
   const int rows = landscape() ? 1 : 2, per = 96 / rows, bh = landscape() ? 92 : 76, gap = 10, top = HEAD + 10;
   const int x0 = (W - per * 3) / 2;
@@ -545,8 +519,7 @@ static void drawCells() {
     const int range = std::max(1, leaf.cellMax - leaf.cellMin);
     const int up = std::max(0, std::min(range, (int)leaf.cells[i] - (int)leaf.cellMin));
     const int n = 10 + (bh - 10) * up / range, x = x0 + (i % per) * 3, bottom = top + (i / per) * (bh + gap) + bh;
-    fillRect(x, bottom - n, 2, n, levelColor(up * 256 / range));
-    if (i == low) fillRect(x - 1, bottom - n - 6, 4, 4, WHITE);
+    fillRect(x, bottom - n, 2, n, i == low ? AMBER : mix(0x33544E, ACCENT, up * 256 / range));
   }
   noteBox(x0, top - 6, per * 3, rows * bh + (rows - 1) * gap + 6, "[cells]");
   const String lo = val(g2, String((int)leaf.cellMin)), hi = val(g2, String((int)leaf.cellMax));
@@ -554,17 +527,17 @@ static void drawCells() {
   const int y = top + rows * bh + (rows - 1) * gap + 4;
   if (landscape()) {
     const int h = H - 2 - y;
-    tile(3, y, 124, h, "Spread", spread, AMBER);
-    tile(131, y, 84, h, "Low", lowest, RED);
-    tile(219, y, 98, h, "High", hi, CYAN);
+    tile(3, y, 124, h, "Spread", spread);
+    tile(131, y, 84, h, "Low", lowest, AMBER);
+    tile(219, y, 98, h, "High", hi);
   } else {
-    const Line l[] = { { "Spread", spread, AMBER }, { "Lowest", lowest, RED }, { "Low mV", lo, ORANGE }, { "High mV", hi, CYAN } };
+    const Line l[] = { { "Spread", spread }, { "Lowest", lowest, AMBER }, { "Low mV", lo }, { "High mV", hi } };
     tiles(l, 4, 3, y);
   }
 }
 
 static void drawLink() {
-  header("LINK", BLUE);
+  header("LINK");
   String now = "not set";
   if (clockValid()) { time_t t = clockNow(); struct tm lt; localtime_r(&t, &lt); now = fmtShortDate(lt) + " " + fmtClock(lt); }
   // "hotspot 172.20.10.3": in portrait the first word moves up to the label.
@@ -572,50 +545,49 @@ static void drawLink() {
   const int sp = wifi.indexOf(' ');
   if (!landscape() && sp > 0) { wifiLabel = "Wi-Fi " + wifi.substring(0, sp); wifi = wifi.substring(sp + 1, wifi.length()); }
   const Line l[] = {
-    { "Dongle", dongleName.substring(0, 18), BLUE }, { wifiLabel.c_str(), wifi, CYAN }, { "Clock", now, VIOLET },
-    { "Trips", String((unsigned)storageTripCount()), PINK },
-    { "Reply", lastReplyAt ? String((unsigned)((millis() - lastReplyAt) / 1000)) + " s ago" : String("never"), GREEN },
+    { "Dongle", dongleName.substring(0, 18) }, { wifiLabel.c_str(), wifi }, { "Clock", now },
+    { "Trips", String((unsigned)storageTripCount()) },
+    { "Reply", lastReplyAt ? String((unsigned)((millis() - lastReplyAt) / 1000)) + " s ago" : String("never") },
   };
   const int y = HEAD + 4, gap = landscape() ? 3 : 4, h = (H - 2 - y - 4 * gap) / 5;
   for (int i = 0; i < 5; i++) tile(3, y + i * (h + gap), W - 6, h, l[i].label, l[i].value, l[i].color);
 }
 
 static void drawCharge() {
-  header("CHARGING", GREEN);
+  header("CHARGING");
   const int cx = landscape() ? 78 : W / 2, cy = landscape() ? 101 : 104, r = 69;
-  ring(cx, cy, r, 11, socLevel());
-  ringText(cx, cy, r, String(chargeLive.kw, 1), "kW", "", mix(GREEN, WHITE, 60));
+  ring(cx, cy, r, 6, socLevel(), chargeColor());
+  ringText(cx, cy, r, String(chargeLive.kw, 1), "kW", "");
   const Line l[] = {
-    { "Charge", String(leaf.socPct, 1) + "%", GREEN },
-    { "Added", String(chargeLive.whAdded / 1000, 1) + " kWh", CYAN },
-    { "Battery", val(fresh(leaf.g4, leaf.g4At), fmtTemp(leaf.tMax) + tempUnit()), metricColor(M_TEMP) },
+    { "Charge", String(leaf.socPct, 1) + "%" },
+    { "Added", String(chargeLive.whAdded / 1000, 1) + " kWh" },
+    { "Battery", val(fresh(leaf.g4, leaf.g4At), fmtTemp(leaf.tMax) + tempUnit()), tempColor() },
   };
   tiles(l, 3, 160, landscape() ? HEAD + 4 : 186);
 }
 
 static void drawSaved() {
   const int cx = W / 2, cy = landscape() ? 52 : 110, r = landscape() ? 40 : 50;
-  disc(cx, cy, r, mix(BLACK, GREEN, 70));
-  disc(cx, cy, r - 7, GREEN);
-  line(cx - r * 2 / 5, cy + 2, cx - r / 10, cy + r / 3, 4, 0x06281B);
-  line(cx - r / 10, cy + r / 3, cx + r * 2 / 5, cy - r / 4, 4, 0x06281B);
+  disc(cx, cy, r, ACCENT);
+  disc(cx, cy, r - 3, 0x11201C);
+  line(cx - r * 2 / 5, cy + 2, cx - r / 10, cy + r / 3, 2, ACCENT);
+  line(cx - r / 10, cy + r / 3, cx + r * 2 / 5, cy - r / 4, 2, ACCENT);
   noteBox(cx - r, cy - r, 2 * r + 1, 2 * r + 1, "[tick]");
   centered(cy + r + 38, "Trip saved", landscape() ? BIG : LARGE);
-  centered(cy + r + 66, "Safe to switch off", SMALL, GREEN);
+  centered(cy + r + 66, "Safe to switch off", LABEL, GREY);
 }
 
 static void drawSetup() {
   noteBox(0, 0, W, HEAD, "[header box]");
-  box(0, 0, W, HEAD, 0, mix(BLACK, VIOLET, 215), mix(BLACK, VIOLET, 60));
-  text(SMALL, 9, 17, "LEAFDASH SETUP");
+  text(SMALL, 9, 17, "LEAFDASH SETUP", GREY);
   const int h = landscape() ? 54 : 84, y1 = HEAD + (landscape() ? 5 : 16), y2 = y1 + h + (landscape() ? 5 : 14);
   noteBox(4, y1, W - 8, h, "[tile box]");
-  box(4, y1, W - 8, h, 8, mix(BLACK, CYAN, 92), mix(BLACK, CYAN, 40));
-  textAt(W / 2, y1 + 17, "1. Join this Wi-Fi", SMALL, W - 24, mix(CYAN, WHITE, 90));
+  box(4, y1, W - 8, h, 6, TILE);
+  textAt(W / 2, y1 + 17, "1. Join this Wi-Fi", LABEL, W - 24, GREY);
   centeredName(y1 + (landscape() ? 41 : 54), netStatus.apName, MEDIUM);
   noteBox(4, y2, W - 8, h, "[tile box]");
-  box(4, y2, W - 8, h, 8, mix(BLACK, PINK, 92), mix(BLACK, PINK, 40));
-  textAt(W / 2, y2 + 17, "2. Open in a browser", SMALL, W - 24, mix(PINK, WHITE, 90));
+  box(4, y2, W - 8, h, 6, TILE);
+  textAt(W / 2, y2 + 17, "2. Open in a browser", LABEL, W - 24, GREY);
   textAt(W / 2, y2 + (landscape() ? 41 : 54), "192.168.4.1", MEDIUM, W - 24);
   centered(H - 7, "Hold to cancel", LABEL, GREY);
 }
@@ -623,14 +595,14 @@ static void drawSetup() {
 static void drawStatus() {
   const int filled = linkState == LINK_SCAN ? 0 : linkState == LINK_CONNECT ? 1 : linkState == LINK_INIT ? 2 : 3;
   const int cx = W / 2, cy = landscape() ? 52 : 100, r = landscape() ? 42 : 56;
-  ring(cx, cy, r, 9, 24 + filled * 77);
+  ring(cx, cy, r, 5, 24 + filled * 77, ACCENT);
   textAt(cx, cy + 9, String(filled) + "/3", MEDIUM, r);
   centeredName(cy + r + 24, settings.name.length() ? settings.name : String("LeafDash"), LARGE);
   const char* msg = "Loading data...";
   if (linkState == LINK_SCAN) msg = lastError.indexOf("found") < 0 ? "Searching dongle..." : (scanCount & 1) ? "Dongle not found" : "Phone app using it?";
   else if (linkState == LINK_CONNECT) msg = "Connecting...";
   else if (linkState == LINK_INIT) msg = "Setting up dongle...";
-  centered(cy + r + 58, msg, SMALL, linkState == LINK_SCAN && lastError.indexOf("found") >= 0 ? AMBER : CYAN);
+  centered(cy + r + 58, msg, LABEL, linkState == LINK_SCAN && lastError.indexOf("found") >= 0 ? AMBER : GREY);
 }
 
 // Same rules as the other screens: data while a trip runs, "Trip saved" after
@@ -657,7 +629,7 @@ static void drawStrip(Mode mode) {
     case MODE_CHARGE: drawCharge(); return;
     case MODE_MESSAGE:
       centered(H / 2 - 4, messageBig, LARGE);
-      centered(H / 2 + 26, messageSmall, SMALL, VIOLET);
+      centered(H / 2 + 26, messageSmall, LABEL, GREY);
       return;
     case MODE_DATA: break;
   }
