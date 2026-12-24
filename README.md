@@ -171,7 +171,7 @@ Open it on any phone or computer on the same network as LeafDash (see "See your 
 
 ![Trips table](docs/images/web_trips.png)
 
-**Charts:** efficiency over time, efficiency against outside temperature, where the energy went, and battery health. Battery health can show capacity (Ah), SOH or Hx against odometer, date, trip number, charge counts or temperature, with an optional best-fit line.
+**Charts:** efficiency over time, efficiency against outside temperature, where the energy went, and battery health. Battery health can show capacity (Ah), SOH or Hx against odometer, date, trip number, charge counts or temperature, with an optional best-fit line, and color each drive by outside or battery temperature.
 
 ![Battery health chart](docs/images/web_health.png)
 
@@ -319,7 +319,7 @@ it shows in the TRIPS card but is left out of the download. The charge counters 
 
 The page shows the battery now (charge, kWh, the 96 cells, range at your recent efficiency), with **Settings** at the top. Below that: your driving stats for the last 30 days or all time, then the **trips table**, then charts (efficiency over time, efficiency against outside temperature, where the energy went, battery health).
 
-**Battery health chart.** Pick what to show (capacity in Ah, SOH % or Hx %) and what to plot it against (odometer, date, trip number, quick charges, L1/L2 charges, outside or pack temperature). The default is capacity against odometer. If some drives have no odometer reading or no date, it switches to trip number so none are left out. Tick **Best-fit line** for a least-squares straight line; the text above the chart gives its slope (for example "−0.8 points per 1,000 mi") and R² (how closely the points follow the line, 1.0 = exactly). Your choices are saved on LeafDash, like the table layout.
+**Battery health chart.** Pick what to show (capacity in Ah, SOH % or Hx %) and what to plot it against (odometer, date, trip number, quick charges, L1/L2 charges, outside or pack temperature). The default is capacity against odometer. If some drives have no odometer reading or no date, it switches to trip number so none are left out. Tick **Best-fit line** for a least-squares straight line; the text above the chart gives its slope (for example "−0.8 points per 1,000 mi") and R² (how closely the points follow the line, 1.0 = exactly). **Colored by** colors each dot by the outside or battery temperature of that drive, from blue (coldest drive shown) to red (warmest), so you can see how much of the scatter comes from temperature. Battery temperature is halfway between the lowest and highest reading of the drive. Hollow dots have no reading. Your choices are saved on LeafDash, like the table layout.
 
 **Trips table.** Every trip is a row, newest first; charging sessions show "Charging". Every recorded field is available as a column.
 - Drag a heading left or right to move that column.

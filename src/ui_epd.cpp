@@ -688,7 +688,7 @@ static void drawTrips() {
 
 // ---------- HEALTH TREND: capacity, SOH or Hx over recent trips ----------
 // What it plots follows the web page's battery-health chart choice
-// (settings.chart = "y,x,fit"), set there or in MENU -> Health trend:
+// (settings.chart = "y,x,fit,color"), set there or in MENU -> Health trend:
 //   y: ah, soh, hx     x: trip (evenly spaced), date, odo (others: by trip)
 static int trendY() {
   const char* c = settings.chart.c_str();
@@ -706,7 +706,10 @@ static const char* TREND_X_KEY[3] = { "trip", "date", "odo" };
 static const char* TREND_X_NAME[3] = { "trips", "date", "odometer" };
 static void setTrend(int y, int x) {
   const bool fit = strstr(settings.chart.c_str(), ",fit") != nullptr;
-  settings.chart = String(TREND_Y_KEY[y]) + "," + TREND_X_KEY[x] + (fit ? ",fit" : "");
+  const char* c = settings.chart.c_str();        // keep the web page's color choice (4th item), this screen doesn't use it
+  for (int i = 0; c && i < 3; i++) { c = strchr(c, ','); if (c) c++; }
+  const String color = c ? c : "";
+  settings.chart = String(TREND_Y_KEY[y]) + "," + TREND_X_KEY[x] + (fit ? ",fit" : ",nofit") + (color.length() ? "," : "") + color;
   settingsSave();
 }
 

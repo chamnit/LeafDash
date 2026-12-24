@@ -32,7 +32,7 @@ struct Settings {
   bool chargeScreen;    // show the charging screen automatically while charging
   String name;          // device name = its Wi-Fi network name ("" = "LeafDash-XXXX")
   String apPass;        // password for its own Wi-Fi network ("" = open; setup mode is always open)
-  String chart;         // battery health chart on the web page: "y,x,fit" ("" = Ah against odometer, no fit line)
+  String chart;         // battery health chart on the web page: "y,x,fit,color" ("" = Ah against odometer, no fit line, one color)
   String cols;          // trips table on the web page: visible column keys in order ("" = default)
   bool ownNet;          // run LeafDash's own Wi-Fi network while parked (off unless the user turns it on)
   uint8_t carGen;       // 0 = detect from the battery, else GEN_ZE0 / GEN_AZE0 / GEN_ZE1

@@ -71,6 +71,9 @@ svg{display:block;width:100%;height:auto;overflow:visible}
 .chart text{font:12px var(--f);fill:var(--muted)}
 .chart .grid{stroke:var(--line);stroke-width:1}
 .legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin-top:6px}
+.scale{align-items:center;gap:6px 8px}
+.scale .bar{width:140px;height:10px;border-radius:5px}
+.scale .miss{margin-left:10px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:-1px}
 .split{display:flex;height:30px;border-radius:10px;overflow:hidden;background:var(--panel)}
 .split div{height:100%}
@@ -155,8 +158,9 @@ details pre{white-space:pre-wrap;font-size:12px;background:var(--panel);padding:
 <h2>Battery health</h2>
 <p class="sub" id="healthSub">How the battery is aging, from each drive.</p>
 <div class="chartctl"><label for="hY">Show</label><select id="hY"><option value="ah">Capacity (Ah)</option><option value="soh">SOH (%)</option><option value="hx">Hx (%)</option></select>
-<label for="hX">against</label><select id="hX"><option value="odo">Odometer</option><option value="date">Date</option><option value="trip">Trip number</option><option value="qc">Quick charges</option><option value="l12">L1/L2 charges</option><option value="out">Outside temperature</option><option value="packt">Pack temperature</option></select><label class="fitlbl"><input type="checkbox" id="hFit"> Best-fit line</label><span class="saved" id="hSaved" role="status"></span></div>
+<label for="hX">against</label><select id="hX"><option value="odo">Odometer</option><option value="date">Date</option><option value="trip">Trip number</option><option value="qc">Quick charges</option><option value="l12">L1/L2 charges</option><option value="out">Outside temperature</option><option value="packt">Pack temperature</option></select><label for="hC">colored by</label><select id="hC"><option value="none">Nothing</option><option value="out">Outside temperature</option><option value="packt">Battery temperature</option></select><label class="fitlbl"><input type="checkbox" id="hFit"> Best-fit line</label><span class="saved" id="hSaved" role="status"></span></div>
 <div id="healthChart" class="chart"></div>
+<div class="legend scale" id="healthLegend" hidden></div>
 
 <h2>Battery capacity, measured</h2>
 <p class="sub" id="capSub">Measuring how much energy each 1% of the battery's charge really holds.</p>
@@ -284,7 +288,7 @@ function chart(box,o){
   (o.xticks||[]).forEach(function(t){s+='<text x="'+X(t[0])+'" y="'+(H-6)+'" text-anchor="middle">'+t[1]+'</text>'});
   if(o.line){var d=o.line.map(function(p,i){return (i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)}).join('');s+='<path d="'+d+'" fill="none" stroke="'+(o.lineColor||'var(--ink)')+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'}
   if(o.fit)s+='<line x1="'+X(o.fit[0][0]).toFixed(1)+'" y1="'+Y(o.fit[0][1]).toFixed(1)+'" x2="'+X(o.fit[1][0]).toFixed(1)+'" y2="'+Y(o.fit[1][1]).toFixed(1)+'" stroke="var(--ink)" stroke-width="2" stroke-dasharray="7 5"/>';
-  o.x.forEach(function(xv,i){if(o.y[i]===null)return;s+='<circle cx="'+X(xv).toFixed(1)+'" cy="'+Y(o.y[i]).toFixed(1)+'" r="'+(o.r||4)+'" fill="'+(o.dot||'var(--blue)')+'" fill-opacity="'+(o.op||.55)+'"><title>'+(o.tip?o.tip(i):'')+'</title></circle>'});
+  o.x.forEach(function(xv,i){if(o.y[i]===null)return;var c=o.dots?o.dots(i):null;s+='<circle cx="'+X(xv).toFixed(1)+'" cy="'+Y(o.y[i]).toFixed(1)+'" r="'+(o.r||4)+'" '+(c||'fill="'+(o.dot||'var(--blue)')+'" fill-opacity="'+(o.op||.55)+'"')+'><title>'+(o.tip?o.tip(i):'')+'</title></circle>'});
   box.innerHTML=s+'</svg>';
 }
 // Y range padded and snapped to round steps, so the 4 grid lines land on tidy numbers.
@@ -321,19 +325,25 @@ var HY={ah:['Capacity','Ah',function(t){return t.ah>0?t.ah:null},1],soh:['SOH','
 var HX={date:['Date',function(t){return t.start||null},1],trip:['Trip number',function(t,i){return i+1},1],
  odo:['Odometer',function(t){var o=odo(t);return o===null?null:o},1],qc:['Quick charges',function(t){return t.qc>=0?t.qc:null},1],
  l12:['L1/L2 charges',function(t){return t.l12>=0?t.l12:null},1],out:['Outside temperature',function(t){return t.out!==null&&t.out!==undefined?tC(t.out):null},0],
- packt:['Pack temperature',function(t){return t.tmax?tC((t.tmin+t.tmax)/2):null},0]};
-// Saved as "y,x,fit" on LeafDash (and in this browser as a backup). Default: Ah against odometer, no fit line.
-var hView={y:'ah',x:'odo',fit:false},hLoaded=false,hT;
-function viewStr(){return hView.y+','+hView.x+','+(hView.fit?'fit':'nofit')}
+ packt:['Pack temperature',function(t){return t.tmin||t.tmax?tC((t.tmin+t.tmax)/2):null},0]};
+// What the dots can be colored by: legend name, and which HX value to use. Pack
+// temperature is halfway between the lowest and highest reading of the drive.
+var HC={out:['Outside temperature','out'],packt:['Battery temperature','packt']};
+// Cold to hot: blue, grey, red. f is 0 (coldest drive shown) to 1 (warmest).
+var HEAT=[[29,91,255],[154,166,170],[214,58,36]];
+function heat(f){var k=f<.5?0:1,u=f*2-k;return 'rgb('+HEAT[k].map(function(v,i){return Math.round(v+(HEAT[k+1][i]-v)*u)}).join(',')+')'}
+// Saved as "y,x,fit,color" on LeafDash (and in this browser as a backup). Default: Ah against odometer, no fit line, one color.
+var hView={y:'ah',x:'odo',fit:false,c:'none'},hLoaded=false,hT;
+function viewStr(){return hView.y+','+hView.x+','+(hView.fit?'fit':'nofit')+','+hView.c}
 function loadView(){if(hLoaded||!S.settings)return;hLoaded=true;var v=S.settings.chart||'';
   if(!v)try{v=localStorage.getItem('ldChart')||''}catch(e){}
-  v=v.split(',');if(HY[v[0]])hView.y=v[0];if(HX[v[1]])hView.x=v[1];hView.fit=v[2]=='fit';
-  $('hY').value=hView.y;$('hX').value=hView.x;$('hFit').checked=hView.fit}
+  v=v.split(',');if(HY[v[0]])hView.y=v[0];if(HX[v[1]])hView.x=v[1];hView.fit=v[2]=='fit';if(HC[v[3]])hView.c=v[3];
+  $('hY').value=hView.y;$('hX').value=hView.x;$('hFit').checked=hView.fit;$('hC').value=hView.c}
 function saveView(){$('hSaved').textContent='';try{localStorage.setItem('ldChart',viewStr())}catch(e){}clearTimeout(hT);hT=setTimeout(function(){
   fetch('/api/chart',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'v='+viewStr()})
    .then(function(r){$('hSaved').textContent=r.ok?'Saved':'Could not save'}).catch(function(){$('hSaved').textContent='Could not save'})},300)}
 function showHealth(){
-  loadView();
+  loadView();$('healthLegend').hidden=true;
   var yk=HY[hView.y],xk=hView.x,dr=drives(),note='';
   // Drives without the chosen x (no date, no odometer reading: the first
   // trips, before it could be read) are left out, and the note says how many.
@@ -352,8 +362,19 @@ function showHealth(){
   if(xk=='date')tk=dateTicks(xs);
   else {tk=[];for(var j=0;j<4;j++){var v=lo+(hi-lo)*j/3;tk.push([v,(xk=='odo'?Math.round(v).toLocaleString()+' '+du():xk=='trip'?'#'+Math.round(v):Math.round(v))+(xk=='out'||xk=='packt'?tUn():'')])}}
   var xlab=function(p){return xk=='date'?day(p.t.start):xk=='trip'?'Trip '+p.t.id:xk=='odo'?Math.round(p.x).toLocaleString()+' '+du():xk=='out'||xk=='packt'?p.x+tUn():p.x+' '+xd[0].toLowerCase()};
-  chart($('healthChart'),{x:xs,y:hy,r:xd[2]&&!fit?2.5:3.5,y0:r3[0],y1:r3[1],yn:r3[2],line:xd[2]&&!fit?hp.map(function(p){return [p.x,p.y]}):null,fit:fit,lineColor:'var(--green)',dot:'var(--green)',op:.6,
-    xticks:tk,label:yk[0]+' against '+xd[0].toLowerCase(),yfmt:function(v){return f(v,1)},h:200,tip:function(i){return xlab(hp[i])+': '+f(hy[i],2)+' '+yk[1]}});
+  // Color by temperature: the scale runs from the coldest to the warmest drive shown.
+  var hc=HC[hView.c],cv=null,c0,c1;
+  if(hc){cv=hp.map(function(p){return HX[hc[1]][1](p.t)});var have=cv.filter(function(v){return v!==null});
+    if(have.length){c0=Math.min.apply(0,have);c1=Math.max.apply(0,have)}
+    var miss=cv.length-have.length;
+    $('healthLegend').innerHTML='<span>'+hc[0]+'</span>'+(!have.length?'<span>not recorded on these drives</span>':
+      c1>c0?'<span>'+c0+tUn()+'</span><span class="bar" style="background:linear-gradient(90deg,'+[0,.5,1].map(heat).join(',')+')"></span><span>'+c1+tUn()+'</span>':
+      '<span><i style="background:'+heat(.5)+'"></i>'+c0+tUn()+'</span>')+
+      (miss&&have.length?'<span class="miss"><i style="border:1.5px solid var(--muted)"></i>no reading ('+miss+')</span>':'');
+    $('healthLegend').hidden=false}
+  var dots=cv?function(i){return cv[i]===null?'fill="var(--mist)" stroke="var(--muted)" stroke-width="1.5"':'fill="'+heat(c1>c0?(cv[i]-c0)/(c1-c0):.5)+'" stroke="var(--mist)" stroke-width="1"'}:null;
+  chart($('healthChart'),{x:xs,y:hy,dots:dots,r:cv?4.5:xd[2]&&!fit?2.5:3.5,y0:r3[0],y1:r3[1],yn:r3[2],line:xd[2]&&!fit?hp.map(function(p){return [p.x,p.y]}):null,fit:fit,lineColor:cv?'var(--line)':'var(--green)',dot:'var(--green)',op:.6,
+    xticks:tk,label:yk[0]+' against '+xd[0].toLowerCase(),yfmt:function(v){return f(v,1)},h:200,tip:function(i){return xlab(hp[i])+': '+f(hy[i],2)+' '+yk[1]+(cv&&cv[i]!==null?', '+hc[0].toLowerCase()+' '+cv[i]+tUn():'')}});
   var byT=hp.slice().sort(function(a,b){return (a.t.start||a.t.id)-(b.t.start||b.t.id)}),a=byT[0],b=byT[byT.length-1],ch=b.y-a.y,u=yk[1]=='%'?' points':' Ah';
   $('healthSub').textContent=yk[0]+' from each drive, against '+xd[0].toLowerCase()+'. Latest '+f(b.y,2)+(yk[1]=='%'?'%':' Ah')+', '+(ch>=0?'up ':'down ')+f(Math.abs(ch),2)+u+' since '+(a.t.start?day(a.t.start):'your first logged drive')+'.'+fitTxt+note;
 }
@@ -488,6 +509,7 @@ $('showMore').onclick=function(){shown+=50;showTrips()};
 $('colBtn').onclick=function(){var p=$('colPanel'),o=p.hidden;p.hidden=!o;$('colBtn').setAttribute('aria-expanded',o?'true':'false');if(o)showColList()};
 $('hY').onchange=function(){hView.y=this.value;showHealth();saveView()};
 $('hX').onchange=function(){hView.x=this.value;showHealth();saveView()};
+$('hC').onchange=function(){hView.c=this.value;showHealth();saveView()};
 $('hFit').onchange=function(){hView.fit=this.checked;showHealth();saveView()};
 $('colReset').onclick=function(){cols=DEFAULT_COLS.slice();showTrips();showColList();saveCols()};
 $('dl').onclick=exportLocal;

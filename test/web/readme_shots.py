@@ -27,9 +27,9 @@ async def main():
             await pg.screenshot(path=os.path.join(OUT, 'web_overview.png'), full_page=True, clip={'x': 110, 'y': 0, 'width': 880, 'height': y1 + 20})
             y0 = await top_of(pg, '.tblbar') - 90
             await pg.screenshot(path=os.path.join(OUT, 'web_trips.png'), full_page=True, clip={'x': 110, 'y': y0, 'width': 880, 'height': 520})
-            await pg.select_option('#hY', 'soh'); await pg.select_option('#hX', 'odo'); await pg.check('#hFit'); await pg.wait_for_timeout(400)
+            await pg.select_option('#hY', 'soh'); await pg.select_option('#hX', 'odo'); await pg.check('#hFit'); await pg.select_option('#hC', 'packt'); await pg.wait_for_timeout(400)
             y0 = await top_of(pg, '#hY') - 100
-            await pg.screenshot(path=os.path.join(OUT, 'web_health.png'), full_page=True, clip={'x': 110, 'y': y0, 'width': 880, 'height': 420})
+            await pg.screenshot(path=os.path.join(OUT, 'web_health.png'), full_page=True, clip={'x': 110, 'y': y0, 'width': 880, 'height': 450})
             y0 = await top_of(pg, '#effChart') - 90
             await pg.screenshot(path=os.path.join(OUT, 'web_efficiency.png'), full_page=True, clip={'x': 110, 'y': y0, 'width': 880, 'height': 380})
             # Phone: top of the page, and settings
