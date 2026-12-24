@@ -1,7 +1,7 @@
 // How much energy each 1% of the battery's reported SOC really holds.
 //
-// The battery's SOC isn't linear in energy on every pack: on the owner's
-// 2017 30 kWh car it drops fast near full and crawls over the last part, so
+// The battery's SOC isn't linear in energy on every pack: on the test
+// car (2017, 30 kWh) it drops fast near full and crawls over the last part, so
 // "SOC x capacity" (and GIDs, which follow it) gets a single drive's energy
 // wrong by up to 2x. This module measures it: while driving, every bit of
 // energy (by the battery current x voltage) is booked to the 1% SOC step the

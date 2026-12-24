@@ -105,7 +105,7 @@ int main() {
     uiBegin();
     tripLive.active = tripLive.moving = tripLive.distanceKnown = tripLive.accKnown = true; tripLive.startMs = 0;
     for (int worst = 0; worst < 2; worst++) {
-      settings.name = worst ? "My Very Long Leaf Name12" : "Sonny's Leaf";
+      settings.name = worst ? "My Very Long Leaf Name12" : "LeafDash";
       dongleName = worst ? "OBDII-VEEPEAK-12-LONG" : "OBDII"; lastError = "";
       tripLive.distanceM = worst ? 188.4f * 1609.3f : 12.4f * 1609.3f; tripLive.whUsed = worst ? 48500 : 3900; tripLive.whIn = 650; tripLive.socStart = worst ? 100 : 84.1f;
       const std::string w = worst ? " (worst)" : "";

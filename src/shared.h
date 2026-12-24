@@ -9,7 +9,7 @@ struct LeafData {
   // Group 0x01
   bool g1 = false; uint32_t g1At = 0;
   float socPct = 0, hxPct = 0, ah = 0, sohPct = 0, currentA = 0, v12 = 0;
-  float current1A = 0;             // the reply's first current value (p[2..5]): 1.36x currentA on the owner's car; logged for comparison only
+  float current1A = 0;             // the reply's first current value (p[2..5]): 1.36x currentA on the test car; logged for comparison only
   uint8_t g1Len = 0;               // ISO-TP length seen, for the info page
   // Group 0x02
   bool g2 = false; uint32_t g2At = 0;

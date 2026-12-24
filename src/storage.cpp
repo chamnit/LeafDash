@@ -169,7 +169,7 @@ static void fixCurrentSign() {
 
 // Firmware before 6 used the LBC reply's first current value, which reads a
 // steady 1.36x the second (the one used now): 7.14 vs 9.76 Ah and 7.65 vs
-// 10.40 Ah on two drives of the owner's car. Bring those trips' energy and
+// 10.40 Ah on two drives of the test car. Bring those trips' energy and
 // peaks onto the same scale once, and mark them (TRIP_RESCALED). Firmware 5
 // also applied a correction learned from the SOC drop (curK10k), which was
 // wrong: it's undone first.

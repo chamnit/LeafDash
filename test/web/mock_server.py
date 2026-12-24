@@ -32,11 +32,11 @@ for i in range(64):
     trips.append(t)
 trips.insert(40,dict(trips[39],id=99,flags=3,whU=50,whI=21000,m0=trips[39]['m1'],m1=trips[39]['m1'],soc0=30,soc1=95))
 live = len(sys.argv)>1 and sys.argv[1]=='live'
-status={"live":live,"settings":{"tempF":True,"du":"mi","clk24":False,"datef":0,"name":"Sonny's Leaf","cols":"","chart":"",
+status={"live":live,"settings":{"tempF":True,"du":"mi","clk24":False,"datef":0,"name":"LeafDash","cols":"","chart":"",
    "defName":"LeafDash-1A2B","ah":79,"appw":False,"carU":2,"distU":0,"cards":255,"chg":True,"gen":0,"odoU":0,"ownNet":False,
-   "tires":[0,1,2,3],"tz":"EST5EDT,M3.2.0,M11.1.0","ssid":"HomeNet","hs":"Sonny's iPhone","mac":"","mname":"",
+   "tires":[0,1,2,3],"tz":"EST5EDT,M3.2.0,M11.1.0","ssid":"HomeNet","hs":"My iPhone","mac":"","mname":"",
    "slots":[1,0,4,5,7,8],"metrics":["Pack energy (kWh)","State of charge","GIDs","Range (estimate)","State of health","Hx","Capacity (Ah)","Pack temperature","Tire pressures","Cell spread","Lowest cell","Pack voltage","12V battery","Power","Trip distance","Trip efficiency","Blank","Trip energy used (kWh)","Trip regen (kWh)","Time","Date","Speed"],
-   "morder":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,17,18,21,19,20,16]},"net":{"host":"sonnys-leaf"},
+   "morder":[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,17,18,21,19,20,16]},"net":{"host":"leafdash"},
   "time":{"valid":True,"source":"NTP","now":now},"store":{"trips":len(trips),"usedKB":12,"totalKB":5504},"link":"no dongle",
   "diag":{"tpms":"broadcast 385: 00 00 90 92 8B 8C","gear":"broadcast 421: 20","odo":"broadcast 5C5: 40 00 4E 2A 00 00 00 00","err":""},"car":{"genName":"2013-2017 (AZE0)","sohLbc":93.4}}
 if live:
@@ -51,13 +51,13 @@ class H(http.server.SimpleHTTPRequestHandler):
         p=self.path.split('?')[0]
         if p=='/api/status': return self.j(status)
         if p=='/api/trips': return self.j(trips)
-        if p=='/api/soccurve':   # measured Wh per 1% SOC: less near full, like the owner's pack; measured 25-97%
+        if p=='/api/soccurve':   # measured Wh per 1% SOC: less near full, like the test car's pack; measured 25-97%
             fit={4:209,5:283,6:203,7:156,8:156,9:148}
             st=[([round(300-1.5*i,1),round((300-1.5*i)/370,4),3.0] if 62<=i<=97 else [None,None,0.0])+[fit.get(i//10)] for i in range(100)]
             return self.j({'steps':st,'measured':36,'fitted':60,'fitDrives':11,'kwh':22.3,'ah':60.4,'kwhLeft':12.9,'soc':72.0,'bmsAh':52.17,'bmsKwhFull':19.4})
         if p=='/api/time': return self.j({})
         if p=='/api/ble': return self.j([{"name":"OBDII","addr":"aa:bb:cc:dd:ee:ff","rssi":-60,"obd":True}])
-        if p=='/api/scan': return self.j([{"ssid":"HomeNet","rssi":-55},{"ssid":"Sonny's iPhone","rssi":-48}])
+        if p=='/api/scan': return self.j([{"ssid":"HomeNet","rssi":-55},{"ssid":"My iPhone","rssi":-48}])
         if p=='/events.txt':
             b=("This power-on (minutes:seconds since power-on):\n0:00  power on, firmware 2\n0:01  Wi-Fi: looking for home Wi-Fi\n0:04  Bluetooth: saved dongle not found (search 1)\n0:09  Bluetooth: found OBDII\n0:10  Bluetooth: connected\n0:11  dongle ready, asking the car\n0:12  car answering (2013-2017 (AZE0))\n0:20  Wi-Fi: joined hotspot, 172.20.10.3\n0:21  clock set from NTP\n\nPrevious power-on:\n(none saved)\n").encode()
             self.send_response(200); self.send_header('Content-Type','text/plain; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b); return

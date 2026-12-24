@@ -65,7 +65,7 @@ String netHostName() {
   String h;
   for (size_t i = 0; i < settings.name.length() && h.length() < 31; i++) {
     char c = settings.name[i];
-    if (c == '\'') continue;                       // "Sonny's" -> "sonnys"
+    if (c == '\'') continue;                       // "Dad's" -> "dads"
     if (isalnum((unsigned char)c)) h += (char)tolower((unsigned char)c);
     else if (h.length() && h[h.length() - 1] != '-') h += '-';
   }
@@ -539,7 +539,7 @@ static bool haveHotspot() { return settings.hsSsid.length() > 0; }
 // then WiFi.begin() with the network's exact name as seen in the scan. The
 // scan lets us
 //  - match names loosely: iPhones name their hotspot with a curly apostrophe
-//    ("Sonny’s iPhone") that's easy to type as a straight one, and case or
+//    ("Dad’s iPhone") that's easy to type as a straight one, and case or
 //    stray spaces don't matter either;
 //  - tell "not seen at all" (off, out of range, or 5 GHz only: the ESP32 is
 //    2.4 GHz only) apart from "seen but wouldn't let us in" (password).

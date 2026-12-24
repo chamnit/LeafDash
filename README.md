@@ -76,7 +76,7 @@ There are two more builds. One is for a plain **ESP32 dev board + 128x64 I2C OLE
 3. **Set it up from your phone** (once, with the car parked):
    - On the LeafDash press **MENU → Setup network** (or hold MENU for 5 s). It restarts into setup mode and shows a Wi-Fi network name, **LeafDash-XXXX**. Join it from your phone (no password).
    - The setup page opens by itself. If it doesn't, browse to **http://192.168.4.1**.
-   - Optionally give it a **device name** (also its Wi-Fi network name and web address, e.g. "Sonny's Leaf" → http://sonnys-leaf.local) and a **password** for its own network.
+   - Optionally give it a **device name** (also its Wi-Fi network name and web address, e.g. "Blue Leaf" → http://blue-leaf.local) and a **password** for its own network.
    - Pick your home Wi-Fi, enter its password, optionally add your car or phone hotspot (for dates on every drive), choose your battery size (24 or 30 kWh), what the main screen shows, and °F/°C. Tap **Save**.
 4. **Drive.** Trips are logged automatically. When you shift into **Park**, wait for **"Trip saved, safe to switch off"** (a few seconds), then switch off.
 5. **See your trips** on your phone or computer at **http://leafdash.local** (or your device name's address, or the address on the LINK page). LeafDash only has power while the car is on, so either sit in the car at home with it on and in Park, or unplug LeafDash and power it from any USB charger indoors.
@@ -451,7 +451,7 @@ Most people never need these. Settings marked "default" can also be changed on t
   - *hotspot: password?*: the network was found but wouldn't let LeafDash in. Re-enter the password on the setup page.
   - *home Wi-Fi: no answer*: joining timed out without a reply, usually a weak signal (home Wi-Fi from the driveway). Nothing to fix; it tries again.
   - *joined, no internet time*: connected, but the hotspot has no internet (or blocks time servers).
-  - Name matching ignores upper/lower case and the iPhone's curly apostrophe (Sonny’s vs Sonny's).
+  - Name matching ignores upper/lower case and the iPhone's curly apostrophe (Dad’s vs Dad's).
   - After fixing the cause, **MENU → Wi-Fi connection → OK** tries again right away instead of waiting for the next automatic try.
 - **Page doesn't load on home Wi-Fi:** try the IP address on the LINK screen instead of leafdash.local. Wi-Fi and Bluetooth share one radio, and while Bluetooth is on the ESP32 has to keep Wi-Fi in a power-saving mode that slows every request. So when no dongle is connected (e.g. on a charger indoors) and a web page is open, LeafDash switches Bluetooth off and runs Wi-Fi at full speed; Bluetooth comes back 30 s after the page is closed. With the dongle connected (car on), pages still work but respond more slowly.
 - **leafdash.local doesn't open:** some Android phones don't support `.local` names. Use the IP address shown on the LINK page.

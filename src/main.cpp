@@ -867,7 +867,7 @@ static bool decodeGroup1(const uint8_t* p, size_t len) {
   int32_t iraw = (int32_t)(((uint32_t)p[2] << 24) | ((uint32_t)p[3] << 16) | ((uint32_t)p[4] << 8) | p[5]);
   // Two current values: p[2..5] and p[8..11] (py-nissan-leaf-obd-ble:
   // "hv_battery_current_1" and "_2", both A/1024). The second is the one
-  // used: on the owner's 2017 car the first read a steady 1.36x the second,
+  // used: on the 2017 test car the first read a steady 1.36x the second,
   // which put a gentle 13-mile commute at 3.5 mi/kWh against the 5.0 the
   // owner knows from the dash and Leaf Spy; the second gives 4.8-4.9.
   // The first is kept for the per-trip check line in the connection log.

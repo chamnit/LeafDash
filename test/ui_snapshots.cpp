@@ -45,8 +45,8 @@ static void check(const std::string& name, Mode m){
 }
 int main(){
   settings.tempF=true; settings.cards=CARDS_ALL; settings.carUnits=ODO_MI; settings.newPackAh=79; settings.chargeScreen=true;
-  settings.dongleName="OBDII"; settings.name="Sonny's Leaf"; for(int i=0;i<4;i++) settings.tireMap[i]=i;
-  netStatus.apName="Sonny's Leaf"; netStatus.staOn=false; NETTXT="hotspot 172.20.10.3"; CLK=true;
+  settings.dongleName="OBDII"; settings.name="LeafDash"; for(int i=0;i<4;i++) settings.tireMap[i]=i;
+  netStatus.apName="LeafDash"; netStatus.staOn=false; NETTXT="hotspot 172.20.10.3"; CLK=true;
   setenv("TZ","EST5EDT",1); tzset();
   auto live=[&](float kw){ leaf.g1=leaf.g2=leaf.g4=true; leaf.g1At=leaf.g2At=leaf.g4At=millis(); linkState=LINK_RUN; failsInRow=0;
     leaf.socPct=72.4; leaf.sohPct=93.4; leaf.sohLbc=93.4; leaf.hxPct=95.1; leaf.ah=73.6; leaf.v12=14.4; leaf.packV=378.2; leaf.currentA=kw*1000/378.2;
