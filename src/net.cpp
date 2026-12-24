@@ -172,8 +172,9 @@ static void sendStatus() {
        ",\"gen\":" + String(settings.carGen) + ",\"odoU\":" + String(settings.odoUnits) +
        ",\"tires\":[" + String(settings.tireMap[0]) + "," + String(settings.tireMap[1]) + "," + String(settings.tireMap[2]) + "," + String(settings.tireMap[3]) + "]" +
 #if BOARD_WAVESHARE_C6_147
-       ",\"rot\":" + String(settings.screenRot) +          // the setup page shows these two choices only if they're here
+       ",\"rot\":" + String(settings.screenRot) +          // the setup page shows the color LCD choices only if they're here
        ",\"accent\":" + String(settings.accent) +
+       ",\"nPct\":" + String(settings.nightPct) + ",\"nFrom\":" + String(settings.nightFrom) + ",\"nTo\":" + String(settings.nightTo) +
 #endif
        ",\"mac\":\"" + jsonEscape(settings.dongleMac) + "\",\"mname\":\"" + jsonEscape(settings.dongleName) + "\"}";
   j += "}";
@@ -397,6 +398,16 @@ static void handleSave() {
   settings.ownNet = server.hasArg("ownNet");
   if (server.hasArg("gen")) { int v = server.arg("gen").toInt(); if (v >= 0 && v <= 3) settings.carGen = v; }
   if (server.hasArg("rot")) { int v = server.arg("rot").toInt(); if (v >= 0 && v <= 3) settings.screenRot = v; }
+  if (server.hasArg("nPct")) { int v = server.arg("nPct").toInt(); if (v >= 5 && v <= 100) settings.nightPct = v; }
+  auto timeArg = [&](const char* name, uint16_t& out) {      // "19:30" -> minutes after midnight
+    const String a = server.arg(name);
+    const int c = a.indexOf(':');
+    if (c < 1) return;
+    const int m = a.substring(0, c).toInt() * 60 + a.substring(c + 1).toInt();
+    if (m >= 0 && m < 1440) out = m;
+  };
+  timeArg("nFrom", settings.nightFrom);
+  timeArg("nTo", settings.nightTo);
   if (server.hasArg("accent")) { int v = server.arg("accent").toInt(); if (v >= 0 && v < ACCENT_COLORS) settings.accent = v; }
   if (server.hasArg("odoU")) { int v = server.arg("odoU").toInt(); if (v >= 0 && v <= 2) settings.odoUnits = v; }
   if (server.hasArg("t0")) {                       // tire map: must use each sensor once

@@ -46,11 +46,17 @@ void settingsLoad() {
   settings.chart     = p.getString("chart", "");
   settings.screenRot = p.getUChar("rot", SCREEN_ROT);
   settings.accent    = p.getUChar("accent", 0);
+  settings.nightPct  = p.getUChar("nightPct", 30);
+  settings.nightFrom = p.getUShort("nightFrom", 19 * 60);
+  settings.nightTo   = p.getUShort("nightTo", 7 * 60);
   p.end();
   if (settings.distUnits > 2) settings.distUnits = 0;
   if (settings.carUnits != 1 && settings.carUnits != 2) settings.carUnits = CAR_UNITS;
   if (settings.dateFmt > 2) settings.dateFmt = 0;
   if (settings.accent >= ACCENT_COLORS) settings.accent = 0;
+  if (settings.nightPct < 5 || settings.nightPct > 100) settings.nightPct = 30;
+  if (settings.nightFrom >= 1440) settings.nightFrom = 19 * 60;
+  if (settings.nightTo >= 1440) settings.nightTo = 7 * 60;
   if (settings.screenRot > 3) settings.screenRot = SCREEN_ROT;
   if (settings.carGen > 3) settings.carGen = 0;
   if (settings.odoUnits > 2) settings.odoUnits = 0;
@@ -113,6 +119,9 @@ void settingsSave() {
   p.putString("chart", settings.chart);
   p.putUChar("rot", settings.screenRot);
   p.putUChar("accent", settings.accent);
+  p.putUChar("nightPct", settings.nightPct);
+  p.putUShort("nightFrom", settings.nightFrom);
+  p.putUShort("nightTo", settings.nightTo);
   p.end();
 }
 

@@ -317,6 +317,16 @@ static void advanceBeat() {
   if (live() && leaf.g1At != at) { at = leaf.g1At; beat = (beat + 1) & 3; }
 }
 
+// The line under a page title is also the charge: blue up to the charge (amber
+// or red when low), dark after that, and a red empty end like the dash's gauge.
+static void chargeLine(int y) {
+  if (!fresh(leaf.g1, leaf.g1At)) { divider(y + 1); return; }
+  const int lit = std::max(0, std::min(W, (int)lroundf(leaf.socPct * W / 100))), red = W / 12;
+  fillRect(0, y, W, 3, TRACK);
+  fillRect(0, y, lit, 3, chargeColor());
+  fillRect(0, y, red, 3, RED);
+}
+
 // Power bar: to the right of the mark out of the battery (80 kW), to the left into it (30 kW).
 static void powerBar(int x, int w, float kw) {
   noteBox(x, 3, w, 20, "[power bar]");
@@ -369,7 +379,7 @@ static void header(const char* title) {
       powerBar(192, 88, kw);
     } else powerBar(102, 50, kw);
   }
-  divider(HEAD - 2);
+  chargeLine(HEAD - 3);
 }
 
 // Label on the left, value on the right, on baseline y between xl and xr.
@@ -776,7 +786,27 @@ static bool readInput(bool& redraw) {
 }
 
 // Called from the main loop and from inside blocking waits.
+// Backlight, 0..255: dimmer at night by the clock, full while the time isn't known.
+static int wantedLight() {
+  if (settings.nightPct >= 100 || !clockValid()) return 255;
+  const time_t t = clockNow();
+  struct tm lt;
+  localtime_r(&t, &lt);
+  const int m = lt.tm_hour * 60 + lt.tm_min, from = settings.nightFrom, to = settings.nightTo;
+  const bool night = from <= to ? m >= from && m < to : m >= from || m < to;     // usually runs past midnight
+  return night ? settings.nightPct * 255 / 100 : 255;
+}
+static void light(bool now) {              // fades over about 2 seconds
+  static int level = 0;
+  static uint32_t at = 0;
+  if (!now && millis() - at < 40) return;
+  at = millis();
+  const int want = wantedLight(), next = now ? want : level + std::max(-5, std::min(5, want - level));
+  if (next != level || now) analogWrite(lcd::PIN_BL, level = next);
+}
+
 void uiService() {
+  light(false);
   static uint32_t lastDraw = 0;
   bool redraw = false;
   const bool holding = readInput(redraw);
@@ -799,7 +829,7 @@ void uiBegin() {
   const uint32_t t0 = millis();
   render(currentMode());
   Serial.printf("[lcd] first picture took %u ms\n", (unsigned)(millis() - t0));
-  digitalWrite(lcd::PIN_BL, HIGH);
+  light(true);
   lcd::touchBegin();
 }
 #endif  // BOARD_WAVESHARE_C6_147

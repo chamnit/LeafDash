@@ -74,7 +74,12 @@ For a phone on iPhone, turn the hotspot on automatically: Shortcuts &rarr; Autom
 <select name="rot" id="rot" disabled><option value="0">Landscape</option><option value="1">Portrait</option><option value="2">Landscape, upside down</option><option value="3">Portrait, upside down</option></select>
 <label>Accent color</label>
 <select name="accent" id="accent" disabled><option value="0">White</option><option value="1">Blue</option><option value="2">Indigo</option><option value="3">Green</option><option value="4">Amber</option><option value="5">Red</option><option value="6">None</option></select>
-<div class="hint">The dividing line on the main, cells and charging screens.</div></div>
+<div class="hint">The dividing line on the main, cells and charging screens.</div>
+<label>Brightness at night</label>
+<select name="nPct" id="nPct" disabled><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="50">50%</option><option value="70">70%</option><option value="100">Don't dim</option></select>
+<label>Night starts</label><input type="time" name="nFrom" id="nFrom" disabled>
+<label>Night ends</label><input type="time" name="nTo" id="nTo" disabled>
+<div class="hint">The screen stays at full brightness until LeafDash knows the time.</div></div>
 <label>Main screen</label>
 <div id="slots"></div>
 <div class="hint">What each area of the main screen shows. You can also change these on the LeafDash: MENU &rarr; Main screen.</div>
@@ -138,7 +143,10 @@ fetch('/api/status').then(function(r){return r.json()}).then(function(j){var s=j
   $('name').oninput=function(){var v=$('name').value.trim().toLowerCase().replace(/'/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+/,'').slice(0,31).replace(/-+$/,'');$('hostShow').textContent='http://'+(v||'leafdash')+'.local'};
   $('hostShow').textContent=host;
   var hs=document.querySelectorAll('.host');for(var q=0;q<hs.length;q++)hs[q].textContent=host;
-  if(s.rot!==undefined){$('rotBox').hidden=false;$('rot').disabled=false;$('rot').value=String(s.rot);$('accent').disabled=false;$('accent').value=String(s.accent||0)}
+  if(s.rot!==undefined){$('rotBox').hidden=false;$('rot').disabled=false;$('rot').value=String(s.rot);$('accent').disabled=false;$('accent').value=String(s.accent||0);
+    const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+    for(const i of ['nPct','nFrom','nTo'])$(i).disabled=false;
+    $('nPct').value=String(s.nPct);$('nFrom').value=hm(s.nFrom);$('nTo').value=hm(s.nTo)}
   if(s.appw)$('apHint').innerHTML='A password is set. '+$('apHint').innerHTML;
   $('ssid').value=s.ssid;$('hs').value=s.hs||'';$('tempF').value=s.tempF?'1':'0';
   $('distU').value=String(s.distU||0);$('distCar').textContent='Same as the car (now '+(s.carU==1?'km':'miles')+')';

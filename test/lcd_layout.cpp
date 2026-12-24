@@ -17,8 +17,10 @@ String netShortText() { return "hotspot 172.20.10.13"; }
 void settingsRequestSetup() {}
 uint32_t storageTotalKB() { return 5000; }
 uint32_t storageUsedKB() { return 4999; }
-bool clockValid() { return true; }
-uint32_t clockNow() { return 1764340000; }
+static bool CLOCK_SET = true;
+static uint32_t NOW = 1764340000;           // 9:26 am in New York
+bool clockValid() { return CLOCK_SET; }
+uint32_t clockNow() { return NOW; }
 uint32_t storageTripCount() { return HAVE_TRIP ? 1234 : 0; }
 bool storageReadTrip(uint32_t, TripRec& r) {
   memset(&r, 0, sizeof r); r.odoStartM = 100000000; r.odoEndM = r.odoStartM + 160770; r.whUsed = 48900; r.whIn = 2300;
@@ -136,6 +138,21 @@ int main() {
     touchAt(W - 20, H / 2); if (page != PAGE_TRIP) problem("tap right didn't go to the next page, direction " + std::to_string(rot));
     touchAt(10, H / 2);     if (page != PAGE_MAIN) problem("tap left didn't go back, direction " + std::to_string(rot));
   }
+  // Night dimming: day, night, after midnight, morning, clock not set, turned off, a night within one day.
+  settings.nightPct = 30; settings.nightFrom = 19 * 60; settings.nightTo = 7 * 60;
+  const uint32_t midnight = 1764306000;    // Nov 28 2025, 0:00 in New York
+  auto lightAt = [&](int minutes, int want, const char* what) {
+    NOW = midnight + minutes * 60;
+    if (wantedLight() != want) problem(std::string("brightness wrong: ") + what + " " + std::to_string(wantedLight()));
+  };
+  lightAt(12 * 60, 255, "noon"); lightAt(19 * 60 - 1, 255, "18:59"); lightAt(19 * 60, 76, "19:00"); lightAt(23 * 60, 76, "23:00");
+  lightAt(60, 76, "1:00"); lightAt(7 * 60 - 1, 76, "6:59"); lightAt(7 * 60, 255, "7:00");
+  CLOCK_SET = false; lightAt(60, 255, "clock not set"); CLOCK_SET = true;
+  settings.nightPct = 100; lightAt(60, 255, "dimming off"); settings.nightPct = 30;
+  settings.nightFrom = 60; settings.nightTo = 5 * 60; lightAt(120, 76, "same-day night"); lightAt(23 * 60, 255, "outside same-day night");
+  NOW = midnight + 23 * 60 * 60; settings.nightFrom = 19 * 60; settings.nightTo = 7 * 60;
+  for (int i = 0; i < 20000; i++) uiService();
+  if (g_light != 76) problem("fade ended at " + std::to_string(g_light));
   printf("%d problems\n", problems);
   return problems ? 1 : 0;
 }
