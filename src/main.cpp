@@ -62,11 +62,15 @@ static portMUX_TYPE rxMux = portMUX_INITIALIZER_UNLOCKED;
 // =====================================================================
 // BLE
 // =====================================================================
+static volatile bool rxHeard = false;      // the dongle sent something since elmInit() started
+static bool txWithRsp = false;             // send with a confirmation, even if the dongle also takes it without
+
 static void onNotify(NimBLERemoteCharacteristic*, uint8_t* data, size_t len, bool) {
   portENTER_CRITICAL(&rxMux);
   size_t n = rxLen;
   for (size_t i = 0; i < len && n < RX_BUF_SIZE - 1; i++) rxBuf[n++] = (char)data[i];
   rxLen = n;
+  if (len) rxHeard = true;
   portEXIT_CRITICAL(&rxMux);
 }
 
@@ -203,6 +207,7 @@ static String usedSvc;                                   // the service this con
 
 static bool findUartChars() {
   chrTx = chrRx = nullptr;
+  txWithRsp = false;
   if (settings.dongleSvc.length() && settings.dongleMac.equalsIgnoreCase(dongleAddr) &&
       tryService(client->getService(NimBLEUUID(std::string(settings.dongleSvc.c_str()))))) {
     usedSvc = settings.dongleSvc;
@@ -269,7 +274,7 @@ static bool elmWrite(const String& text) {
   if (!client || !client->isConnected() || !chrTx) return false;
   const uint8_t* p = (const uint8_t*)text.c_str();
   const size_t n = text.length();
-  const bool withRsp = !chrTx->canWriteNoResponse();
+  const bool withRsp = txWithRsp || !chrTx->canWriteNoResponse();
   for (size_t off = 0; off < n; off += 20) {
     size_t chunk = std::min((size_t)20, n - off);
     if (!chrTx->writeValue(p + off, chunk, withRsp)) return false;
@@ -288,13 +293,17 @@ static bool elmCommand(const char* cmd, String& reply, uint32_t timeoutMs) {
   bool gotPrompt = false;
   size_t len = 0;
   const uint32_t t0 = millis();
-  while (millis() - t0 < timeoutMs) {
+  for (;;) {
+    // Looked at before the time: background() can take longer than the whole
+    // wait (sending a long trip log to the web page), and the reply came in
+    // meanwhile. It counts, so check once more after the time is up.
+    const bool timeUp = millis() - t0 >= timeoutMs;
     portENTER_CRITICAL(&rxMux);
     len = rxLen;
     gotPrompt = memchr(rxBuf, '>', len) != nullptr;
     if (gotPrompt) { memcpy(rxSnap, rxBuf, len); rxSnap[len] = 0; }
     portEXIT_CRITICAL(&rxMux);
-    if (gotPrompt) break;
+    if (gotPrompt || timeUp) break;
     if (!client->isConnected()) return false;
     background();
     delay(5);
@@ -329,11 +338,67 @@ static bool elmCommand(const char* cmd, String& reply, uint32_t timeoutMs) {
   return gotPrompt;
 }
 
+static String elmBad;                      // the last command that didn't get its OK, and what came back
 static bool elmOk(const char* cmd, uint32_t timeoutMs = 1000) {
   String r;
-  bool ok = elmCommand(cmd, r, timeoutMs) && r.indexOf("OK") >= 0;
+  const bool prompt = elmCommand(cmd, r, timeoutMs);
+  const bool ok = prompt && r.indexOf("OK") >= 0;
+  if (!ok) {
+    String s;
+    for (size_t i = 0; i < r.length() && s.length() < 24; i++) s += r[i] >= 32 && r[i] < 127 ? r[i] : '|';
+    elmBad = String(cmd) + (s.length() ? " got '" + s + "'" : String(" got no reply")) + (prompt ? "" : ", no prompt");
+  }
   if (!ok) { String s = r; s.replace("\r", "|"); Serial.printf("[elm] %s not OK: '%s'\n", cmd, s.c_str()); }
   return ok;
+}
+
+// Connected, but the dongle never says anything: the usual channel pair may be
+// the wrong one, its replies may not be switched on, or it may want its
+// commands sent the other way (with / without confirmation). Listen on every
+// channel of its serial services and ask "ATI" (version, changes nothing) each
+// way until it answers. Only the known serial services: writing to an unknown
+// one could be a firmware update channel.
+static bool elmFindVoice() {
+  static bool listed = false;              // the channel list goes in the log once per power-on
+  if (!client || !client->isConnected()) return false;
+  chrTx = chrRx = nullptr;                 // the refresh below frees these
+  std::vector<NimBLERemoteCharacteristic*> listen, send;
+  for (NimBLERemoteService* s : client->getServices(true)) {
+    const NimBLEUUID u = s->getUUID();
+    if (isStdService(u)) continue;
+    const bool uart = isUartService(u);
+    for (NimBLERemoteCharacteristic* c : s->getCharacteristics(true)) {
+      const bool hears = c->canNotify() || c->canIndicate();
+      const bool hasSwitch = hears && c->getDescriptor(NimBLEUUID((uint16_t)0x2902)) != nullptr;
+      if (!listed)
+        evlog("dongle channel %s/%s:%s%s%s%s%s", u.toString().c_str(), c->getUUID().toString().c_str(),
+              c->canNotify() ? " notify" : "", c->canIndicate() ? " indicate" : "", c->canWrite() ? " write" : "",
+              c->canWriteNoResponse() ? " write-nr" : "", hears && !hasSwitch ? " NO SWITCH" : "");
+      if (!uart) continue;
+      if (hears) listen.push_back(c);
+      if (c->canWrite() || c->canWriteNoResponse()) send.push_back(c);
+    }
+  }
+  listed = true;
+  for (NimBLERemoteCharacteristic* c : listen) {
+    if (!c->subscribe(c->canNotify(), onNotify)) evlog("dongle: couldn't switch on replies on %s", c->getUUID().toString().c_str());
+    else if (!chrRx) chrRx = c;
+  }
+  if (!chrRx) return false;
+  String r;
+  for (NimBLERemoteCharacteristic* c : send)
+    for (int confirmed = 0; confirmed < 2; confirmed++) {
+      if (confirmed ? !c->canWrite() : !c->canWriteNoResponse()) continue;
+      chrTx = c; txWithRsp = confirmed; rxHeard = false;
+      elmCommand("ATI", r, 1200);
+      if (!client->isConnected()) { evlog("dongle: link dropped while trying %s", c->getUUID().toString().c_str()); return false; }
+      if (rxHeard) {
+        evlog("dongle: answers on %s, %s confirmation", c->getUUID().toString().c_str(), confirmed ? "with" : "without");
+        return true;
+      }
+    }
+  evlog("dongle: silent on all %u channels tried (MTU %u)", (unsigned)send.size(), (unsigned)client->getMTU());
+  return false;
 }
 
 // Set up the ELM327 to talk to the LBC.
@@ -345,6 +410,7 @@ static bool elmOk(const char* cmd, uint32_t timeoutMs = 1000) {
 //   (clear to send, no block limit, no gap).
 static bool elmInit(bool fullReset) {
   String r;
+  rxHeard = false;
   // Warm start (ATWS) is a quick reset without the power-on self test: a
   // fraction of a second instead of up to 2.8 s for ATZ. Every setting we
   // rely on is set below anyway. If setup then fails, the caller retries
@@ -352,18 +418,29 @@ static bool elmInit(bool fullReset) {
   if (fullReset) { elmCommand("ATZ", r, 2500); delay(300); }
   else elmCommand("ATWS", r, 1500);
   bool ok = true;
-  ok &= elmOk("ATE0");           // echo off
+  String why;                    // the first needed command that failed, for the connection log
+  auto need = [&](const char* cmd) { if (!elmOk(cmd)) { if (ok) why = elmBad; ok = false; } };
+  need("ATE0");                  // echo off
+  if (!rxHeard) {                // not one character: the other commands would only time out too (11 s)
+    lastError = "ELM init failed";
+    evlog("dongle setup (%s): %s", fullReset ? "full reset" : "quick",
+          client && client->isConnected() ? "connected, but it sent nothing at all" : "Bluetooth link dropped");
+    return false;
+  }
   elmOk("ATL0");                 // linefeeds off (not critical)
   elmOk("ATS0");                 // spaces off (parser strips spaces anyway)
-  ok &= elmOk("ATH1");           // headers on
-  ok &= elmOk("ATSP6");          // CAN 11-bit 500k
+  need("ATH1");                  // headers on
+  need("ATSP6");                 // CAN 11-bit 500k
   elmOk("ATCAF1");               // auto formatting (PCI on send) - default on
-  ok &= elmOk("ATSH79B");        // send to LBC
-  ok &= elmOk("ATFCSH79B");      // flow control header
-  ok &= elmOk("ATFCSD300000");   // flow control data
-  ok &= elmOk("ATFCSM1");        // use our flow control settings
+  need("ATSH79B");               // send to LBC
+  need("ATFCSH79B");             // flow control header
+  need("ATFCSD300000");          // flow control data
+  need("ATFCSM1");               // use our flow control settings
   elmOk("ATCRA7BB");             // only show LBC replies (parser filters too)
-  if (!ok) lastError = "ELM init failed";
+  if (!ok) {
+    lastError = "ELM init failed";
+    evlog("dongle setup (%s): %s", fullReset ? "full reset" : "quick", client && client->isConnected() ? why.c_str() : "Bluetooth link dropped");
+  }
   return ok;
 }
 
@@ -1117,7 +1194,9 @@ void loop() {
     }
 
     case LINK_CONNECT:
-      if (connectDongle(directTry ? 5000 : 8000)) { lastError = ""; linkState = LINK_INIT; evlog("Bluetooth: connected"); }
+      if (connectDongle(directTry ? 5000 : 8000)) { lastError = ""; linkState = LINK_INIT;
+        evlog("Bluetooth: connected to %s, service %s, rx %s, tx %s", dongleName.c_str(), usedSvc.c_str(),
+              chrRx->getUUID().toString().c_str(), chrTx->getUUID().toString().c_str()); }
       else if (directTry) {
         directTry = false;
         if (directFails < 255) directFails++;
@@ -1132,7 +1211,8 @@ void loop() {
 
     case LINK_INIT: {
       bool ready = elmInit(false);                  // quick warm start
-      if (!ready) { evlog("dongle: quick setup didn't work, full reset"); ready = elmInit(true); }
+      if (!ready && !rxHeard) elmFindVoice();        // silent: look for the channel it does answer on
+      if (!ready && client && client->isConnected() && chrTx) { evlog("dongle: quick setup didn't work, full reset"); ready = elmInit(true); }
       directTry = false;
       if (ready) {
         directFails = 0;
