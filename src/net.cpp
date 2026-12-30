@@ -434,7 +434,7 @@ static void handleSave() {
   String mac = server.arg("mac"); mac.trim(); mac.toLowerCase();
   if (!mac.equalsIgnoreCase(settings.dongleMac)) {
     settings.dongleName = mac.length() ? server.arg("mname") : String("");
-    settings.dongleType = 0; settings.dongleSvc = "";    // learned again on the first connection
+    settings.dongleType = 0; settings.dongleSvc = ""; settings.dongleStyle = 0;    // learned again on the first connection
   }
   settings.dongleMac = mac;
   settingsSave();

@@ -246,6 +246,14 @@ static void dropConnection() {
   chrTx = chrRx = nullptr;
 }
 
+// How to open the connection. 0 is the normal way. A dongle that connects but
+// stays silent gets the next one on the following try, in case it's one of our
+// requests right after connecting that it can't take: 1 = don't ask for bigger
+// messages, 2 = don't ask for a faster connection, 3 = neither, and wait a
+// second before the first command. The one that works is remembered.
+static uint8_t linkStyle = 0;
+static const char* const LINK_STYLES[4] = { "normal", "small messages", "slower connection", "small, slow, 1 s wait" };
+
 static bool connectDongle(uint32_t timeoutMs) {
   dropConnection();
   client = NimBLEDevice::createClient();
@@ -253,15 +261,16 @@ static bool connectDongle(uint32_t timeoutMs) {
   // Ask for a short connection interval (15-30 ms, from the usual 30-50):
   // every command to the dongle is a write and a reply, so this roughly
   // halves the wait on each. Timeout 4 s.
-  client->setConnectionParams(12, 24, 0, 400);
+  if (linkStyle < 2) client->setConnectionParams(12, 24, 0, 400);
   // Connect in the background and keep the screen, buttons and web server
   // running while waiting: a plain connect() froze them for the whole
   // timeout (5 s per try, twice at power-on when the dongle is asleep).
-  if (!client->connect(targetAddr, true, true)) { lastError = "connect failed"; return false; }
+  if (!client->connect(targetAddr, true, true, linkStyle == 0 || linkStyle == 2)) { lastError = "connect failed"; return false; }
   const uint32_t t0 = millis();
   while (!client->isConnected() && millis() - t0 < timeoutMs + 500) { background(); delay(5); }
   if (!client->isConnected()) { client->cancelConnect(); lastError = "connect failed"; return false; }
   if (!findUartChars()) { lastError = "no UART service"; return false; }
+  if (linkStyle == 3) { const uint32_t t1 = millis(); while (millis() - t1 < 1000) { background(); delay(5); } }
   return true;
 }
 
@@ -1062,7 +1071,7 @@ static void background() {
 
 // Called by the UI or web page to choose a different dongle ("" = automatic).
 void chooseDongle(const String& addr, const String& name) {
-  if (!addr.equalsIgnoreCase(settings.dongleMac)) { settings.dongleType = 0; settings.dongleSvc = ""; }   // learned on the first connection
+  if (!addr.equalsIgnoreCase(settings.dongleMac)) { settings.dongleType = 0; settings.dongleSvc = ""; settings.dongleStyle = 0; linkStyle = 0; }   // learned on the first connection
   settings.dongleMac = addr;
   settings.dongleName = addr.length() ? name : String("");
   settingsSave();
@@ -1075,6 +1084,7 @@ void setup() {
   Serial.begin(115200);
   Serial.println("LeafDash starting");
   settingsLoad();
+  linkStyle = settings.dongleStyle & 3;
   const bool forceSetup = settingsTakeSetupRequest();
   uiBegin();
   clockBegin();          // after uiBegin: the OLED build shares its I2C bus with the RTC
@@ -1216,6 +1226,7 @@ void loop() {
       directTry = false;
       if (ready) {
         directFails = 0;
+        if (linkStyle) evlog("dongle: works when connected this way: %s", LINK_STYLES[linkStyle]);
         evlog("dongle ready, asking the car");
         misses = 0; carAnswering = false; lastReinit = millis();
         lastError = ""; failsInRow = 0;
@@ -1238,13 +1249,15 @@ void loop() {
         // Remember how to reach it next time without searching: its address
         // type and its serial service.
         if (settings.dongleMac.equalsIgnoreCase(dongleAddr) &&
-            (settings.dongleType != targetAddr.getType() || settings.dongleSvc != usedSvc)) {
+            (settings.dongleType != targetAddr.getType() || settings.dongleSvc != usedSvc || settings.dongleStyle != linkStyle)) {
           settings.dongleType = targetAddr.getType();
           settings.dongleSvc = usedSvc;
+          settings.dongleStyle = linkStyle;
           settingsSave();
         }
       } else {
         evlog("dongle didn't answer setup commands");
+        if (!rxHeard) { linkStyle = (linkStyle + 1) % 4; evlog("dongle: next try connects another way (%s)", LINK_STYLES[linkStyle]); }
         dropConnection(); delay(1000); linkState = LINK_SCAN;
         if (++misses % 3 == 0) resetBluetooth("dongle setup failed 3 times");
       }
