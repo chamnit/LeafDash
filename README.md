@@ -348,7 +348,7 @@ Import sorts everything by date and skips trips that are already there, so impor
 
 **Leaf Spy trips** bring date, duration, distance, odometer, energy, regen, GIDs, pack voltage, Ah, SOH, Hx and the charge counts. Leaf Spy's trip log has no charge %, temperatures, heater/A/C energy, peak power, cell voltages, tires or 12V, so those stay blank, as does the firmware number. Leaf Spy's "Energy" already has regen taken off, so LeafDash adds it back for "Energy out". Its times are local: set your time zone in Settings first. These trips aren't used for the measured battery curve, which needs charge %.
 
-Leaf Spy sometimes keeps writing its last Ah, SOH and Hx when it isn't getting new ones. Where all three stay exactly the same for 20 trips or more, only the first keeps them. The rest are blank, so the battery health chart shows a gap there, not a flat line that isn't real.
+Ah, SOH and Hx are kept exactly as Leaf Spy wrote them. If Leaf Spy trips in the log are missing them, importing the file again fills them in.
 
 ## Dates
 
@@ -508,7 +508,7 @@ A dongle left in the OBD port draws power all the time, and the Leaf's 12V batte
 - It never touches columns you add yourself (notes, destinations).
 - On LeafDash: one "Sheet URL" field on the setup page, an "uploaded up to trip N" marker in flash, and an upload step after the clock sync. HTTPS uses the ESP32's built-in root certificate bundle.
 
-**Import Leaf Spy's detailed logs** (`Log_...csv`, one row every few seconds, only there if data logging was turned on in Leaf Spy). They'd add charge %, pack and outside temperatures and cell voltages to imported trips, and real Ah/SOH/Hx where the trip log only repeats its last reading (seen in a real export: the same values for over three months). The columns are listed under "Log File Format" in the [Leaf Spy manual](https://leafspy.com/wp-content/uploads/2024/04/LeafSpy-Help-1.3.10-iOS.pdf). Needs a sample file from someone who has them.
+**Import Leaf Spy's detailed logs** (`Log_...csv`, one row every few seconds, only there if data logging was turned on in Leaf Spy). They'd add charge %, pack and outside temperatures and cell voltages to imported trips, and Ah/SOH/Hx for every sample, not one set per trip. The columns are listed under "Log File Format" in the [Leaf Spy manual](https://leafspy.com/wp-content/uploads/2024/04/LeafSpy-Help-1.3.10-iOS.pdf). Needs a sample file from someone who has them.
 
 ## License
 

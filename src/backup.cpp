@@ -171,20 +171,6 @@ static bool rowToTrip(char** f, int n, const Columns& c, bool dayFirst, uint32_t
   return true;
 }
 
-// Leaf Spy sometimes goes on writing its last Ah, SOH and Hx when it isn't
-// getting new ones. In a real export (645 rows) they normally change every day
-// or two, but three stretches had exactly the same three numbers for 145, 37
-// and 28 rows; the next longest was 14. From STUCK_ROWS on, only the first row
-// of a stretch keeps them, so the health chart shows a gap, not a false flat line.
-static const uint32_t STUCK_ROWS = 20;
-
-static bool blankHealth(File& f, uint32_t i) {
-  TripRec r;
-  if (!f.seek(i * sizeof r) || f.read((uint8_t*)&r, sizeof r) != sizeof r) return false;
-  r.ah100 = r.sohLbc100 = r.hx100 = 0;
-  return f.seek(i * sizeof r) && f.write((const uint8_t*)&r, sizeof r) == sizeof r;
-}
-
 // IMPORT_FILE (Leaf Spy) -> RECS. False with res.error set.
 static bool convertLeafSpy(ImportResult& res) {
   char line[400]; char* f[MAX_FIELDS];
@@ -210,29 +196,19 @@ static bool convertLeafSpy(ImportResult& res) {
   if (aBig && bBig) { res.error = "The dates in this file are mixed up (day and month swap places)."; return false; }
   const bool dayFirst = aBig || (!bBig && !c.miles);
 
-  File in = LittleFS.open(IMPORT_FILE, "r"), out = LittleFS.open(RECS, "w+");
+  File in = LittleFS.open(IMPORT_FILE, "r"), out = LittleFS.open(RECS, "w");
   bool ok = in && out;
   if (ok) {
     LineReader lr(in);
     lr.next(line, sizeof line);                     // header
-    uint32_t prevEnd = ODO_NONE, n = 0, runLen = 0;
-    String runKey;                                  // Ah, SOH and Hx as written in the file
+    uint32_t prevEnd = ODO_NONE;
     while (ok && lr.next(line, sizeof line)) {
       if (!line[0]) continue;
       res.found++;
       TripRec r;
       if (!rowToTrip(f, splitFields(line, f), c, dayFirst, prevEnd, r)) { res.unreadable++; continue; }
       if (r.odoEndM != ODO_NONE) prevEnd = r.odoEndM;
-      const String key = String(f[c.at[C_AH]]) + "," + f[c.at[C_SOH]] + "," + f[c.at[C_HX]];
-      runLen = key == runKey ? runLen + 1 : 1;
-      runKey = key;
-      if (runLen > STUCK_ROWS) { r.ah100 = r.sohLbc100 = r.hx100 = 0; res.repeated++; }
       ok = out.write((const uint8_t*)&r, sizeof r) == sizeof r;
-      n++;
-      if (ok && runLen == STUCK_ROWS) {             // now it's clear: go back for the ones already written
-        for (uint32_t i = n - STUCK_ROWS + 1; ok && i < n; i++) { ok = blankHealth(out, i); res.repeated++; }
-        ok = ok && out.seek(n * sizeof r);
-      }
     }
   }
   if (in) in.close();
@@ -341,6 +317,33 @@ static bool merge(const char* path, size_t base, uint32_t nIn, ImportResult& res
   return ok;
 }
 
+// Leaf Spy trips already in the log without Ah, SOH and Hx get them from the
+// file (an earlier version left them blank where many rows had the same
+// values). The log is in date order after merge(), and so is Leaf Spy's file:
+// one walk through both.
+static void fillHealth(uint32_t nIn, ImportResult& res) {
+  File in = LittleFS.open(RECS, "r");
+  if (!in) return;
+  TripRec x, log[16];
+  bool have = false;
+  uint32_t next = 0;
+  const uint32_t n = storageTripCount();
+  for (uint32_t first = 0; first < n; first += 16) {
+    const uint32_t got = storageReadRange(first, log, 16);
+    for (uint32_t j = 0; j < got; j++) {
+      TripRec& r = log[j];
+      if (r.magic != TRIP_MAGIC || !(r.flags & TRIP_LEAFSPY) || r.ah100 || r.sohLbc100 || r.hx100) continue;
+      while ((!have || x.startEpoch < r.startEpoch) && next < nIn) { have = readAt(in, 0, next++, x); if (!have) break; }
+      if (!have || x.startEpoch != r.startEpoch || x.durationS != r.durationS || x.whUsed != r.whUsed || x.whIn != r.whIn) continue;
+      if (!x.ah100 && !x.sohLbc100 && !x.hx100) continue;
+      r.ah100 = x.ah100; r.sohLbc100 = x.sohLbc100; r.hx100 = x.hx100;
+      if (storageWriteTrip(first + j, r)) res.filled++;
+    }
+    delay(1);
+  }
+  in.close();
+}
+
 static bool importBackup(ImportResult& res) {
   File f = LittleFS.open(IMPORT_FILE, "r");
   BackupHead h;
@@ -382,14 +385,15 @@ ImportResult importRun() {
       const uint32_t n = g ? g.size() / sizeof(TripRec) : 0;
       if (g) g.close();
       res.ok = merge(RECS, 0, n, res);
+      if (res.ok) fillHealth(n, res);
     }
   }
   if (LittleFS.exists(IMPORT_FILE)) LittleFS.remove(IMPORT_FILE);
   if (LittleFS.exists(RECS)) LittleFS.remove(RECS);
   if (res.ok) {
     socCurveFitFromTrips();
-    evlog("import (%s): %u trips added, %u already here, %u not usable", res.leafSpy ? "Leaf Spy" : "backup",
-          (unsigned)res.added, (unsigned)res.already, (unsigned)res.unreadable);
+    evlog("import (%s): %u trips added, %u already here, %u filled in, %u not usable", res.leafSpy ? "Leaf Spy" : "backup",
+          (unsigned)res.added, (unsigned)res.already, (unsigned)res.filled, (unsigned)res.unreadable);
   } else evlog("import failed: %s", res.error.c_str());
   return res;
 }

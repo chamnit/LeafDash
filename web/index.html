@@ -518,8 +518,8 @@ $('impFile').onchange=function(){
   fetch('/api/import',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(j){
     if(!j.ok){m.textContent='Not imported. '+j.error;return}
     m.textContent=(j.added?'Added '+j.added+' of '+j.found+' trips.':'No new trips in this file.')+(j.already?' '+j.already+' were already here.':'')+
-      (j.unreadable?' '+j.unreadable+' could not be read and were skipped.':'')+
-      (j.added&&j.repeated?' On '+j.repeated+' of the trips in this file, Leaf Spy only repeated an old battery reading, so capacity, SOH and Hx are blank there.':'');
+      (j.filled?' '+j.filled+' of those got their missing battery readings (capacity, SOH, Hx).':'')+
+      (j.unreadable?' '+j.unreadable+' could not be read and were skipped.':'');
     tripCount=-1;load();
   }).catch(function(){m.textContent='The connection dropped. Reload the page to see whether the trips arrived; importing the file again is safe.'}).then(function(){b.disabled=false})};
 var rT;window.addEventListener('resize',function(){clearTimeout(rT);rT=setTimeout(function(){if(T.length)showCharts()},200)});
