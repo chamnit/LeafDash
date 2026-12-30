@@ -508,6 +508,16 @@ static void handleImport() {
               ",\"already\":" + String(r.already) + ",\"filled\":" + String(r.filled) + ",\"unreadable\":" + String(r.unreadable) + "}");
 }
 
+// Settings page -> Advanced. The typed word is checked here too, so a stray
+// request can't erase anything.
+static void handleErase() {
+  if (!fromOwnPage()) return;
+  lastWebMs = millis();
+  if (server.arg("confirm") != "ERASE") { server.send(400, "text/plain", "Not confirmed. Nothing was erased."); return; }
+  const String err = eraseTripData();
+  server.send(err.length() ? 409 : 200, "text/plain", err.length() ? err : String("erased"));
+}
+
 // Captive portal: send any unknown request on our own network to the page.
 static void handleNotFound() {
   if (netStatus.apOn && server.hostHeader() != WiFi.softAPIP().toString()) {
@@ -530,6 +540,7 @@ static void addRoutes() {
   server.on("/trips.csv", HTTP_GET, sendTripsCsv);
   server.on("/backup.bin", HTTP_GET, sendBackup);
   server.on("/api/import", HTTP_POST, handleImport, importUpload);
+  server.on("/api/erase", HTTP_POST, handleErase);
   server.on("/api/time", HTTP_GET, handleTime);
   server.on("/api/soccurve", HTTP_GET, sendSocCurve);
   server.on("/soccurve.csv", HTTP_GET, [] {

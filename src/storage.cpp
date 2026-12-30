@@ -309,6 +309,15 @@ bool storageReplace(const char* newFile, uint32_t n) {
   return good;
 }
 
+bool storageErase() {
+  if (!ok) return false;
+  // The spare copies first: with the log gone, a leftover one would be taken
+  // for it at the next power-on.
+  for (const char* p : { TRIPS_TMP, "/trips.new", TRIPS }) if (LittleFS.exists(p)) LittleFS.remove(p);
+  count = countFromFile();
+  return !LittleFS.exists(TRIPS);
+}
+
 uint32_t storageUsedKB()  { return ok ? LittleFS.usedBytes() / 1024 : 0; }
 uint32_t storageTotalKB() { return ok ? LittleFS.totalBytes() / 1024 : 0; }
 

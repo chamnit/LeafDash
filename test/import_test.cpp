@@ -68,6 +68,17 @@ int main(int argc, char** argv) {
   storageBegin();
   check("the log survives a restart as it is", g_fs.files["/trips.bin"] == before);
 
+  puts("erase all trip data:");
+  tripLive.active = true;
+  check("refused during a trip", eraseTripData().length() && g_fs.files["/trips.bin"] == before);
+  tripLive.active = false;
+  put("/trips.new", "x"); put("/trips.tmp", "x");      // leftovers mustn't bring trips back
+  check("trips and curve are gone", !eraseTripData().length() && storageTripCount() == 0 && !socCurveStep(59, w, a, seen));
+  storageBegin(); socCurveBegin();
+  check("still gone after a restart", storageTripCount() == 0 && !socCurveStep(59, w, a, seen));
+  r = import(A); check("a backup can be imported into the empty log", r.ok && r.added == 3 && storageTripCount() == 3 && numbered());
+  wipe(); check("erasing an empty log is fine", !eraseTripData().length());
+
   puts("Leaf Spy's trip log:");
   wipe();
   const std::string L = std::string(HEAD) +

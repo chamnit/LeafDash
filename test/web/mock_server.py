@@ -71,6 +71,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         if self.path=='/api/import':     # counts CSV rows; anything else is refused
             rows=raw.count(b'\n')-6 if b'Date,Time,odo' in raw else 0
             return self.j({'ok':rows>0,'leafSpy':True,'error':'' if rows>0 else "This isn't a LeafDash backup or a Leaf Spy trip log.",'found':rows,'added':rows,'already':0,'unreadable':0})
+        if self.path=='/api/erase':
+            ok=raw==b'confirm=ERASE'
+            if ok: trips.clear(); status['store']['trips']=0
+            b=b'erased' if ok else b'Not confirmed. Nothing was erased.'; self.send_response(200 if ok else 400); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b); return
         body=raw.decode()
         if self.path in('/api/cols','/api/chart'):
             import urllib.parse; v=urllib.parse.parse_qs(body).get('v',[''])[0]; status['settings'][self.path[5:]]=v; print(self.path,v,flush=True)

@@ -74,5 +74,6 @@ void storageDropLastTrip(uint32_t id);                   // remove the newest tr
 void storageBackfillDates(uint32_t bootId, uint32_t nowEpoch, uint32_t nowUptime);
 // Swap in a complete new trip log of n trips (already written to /trips.new).
 bool storageReplace(const char* newFile, uint32_t n);
+bool storageErase();                                    // remove every trip, for good
 uint32_t storageUsedKB();
 uint32_t storageTotalKB();

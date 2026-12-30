@@ -163,11 +163,7 @@ details pre{white-space:pre-wrap;font-size:12px;background:var(--panel);padding:
 <p class="sub">Every trip, in a spreadsheet file. Times are in your time zone; the raw file is in UTC for scripts.</p>
 <div class="tools"><button type="button" id="dl">Download trips</button><a class="btn alt" href="/trips.csv">Raw file (UTC)</a></div>
 <p class="note">On iPhone, downloads don't work in the Wi-Fi sign-in pop-up. Open this page in Safari instead, at <b class="host">http://leafdash.local</b> (or http://192.168.4.1 on LeafDash's own network).</p>
-<h3>Backup and import</h3>
-<p class="sub">Move your log to another LeafDash, or bring in your Leaf Spy history. Import adds the trips that aren't here yet, sorted by date, and skips the rest. Trip numbers change to match.</p>
-<div class="tools"><a class="btn alt" href="/backup.bin">Download backup</a><button type="button" class="alt" id="impBtn">Import a file</button><input type="file" id="impFile" accept=".bin,.csv" hidden></div>
-<p class="note" id="impMsg" role="status"></p>
-<p class="note">Import takes a LeafDash backup (leafdash_backup.bin) or Leaf Spy's trip log (the file named TripChrgLog...csv). Leaf Spy trips have no charge %, temperatures or cell voltages, so those stay blank. Do this with the car off and LeafDash on a USB charger, and download a backup first.</p>
+<p class="note">Backup, import (another LeafDash or Leaf Spy) and erasing are in <a href="/setup#adv">Settings, under Advanced</a>.</p>
 <p class="note" id="info"></p>
 <details id="diagBox"><summary>Diagnostics (raw replies from the car, connection log)</summary><pre id="diag"></pre>
 <p class="note">Connection log: what LeafDash did with Bluetooth, Wi-Fi and the car, this power-on and the three before. If something didn't connect, power-cycle LeafDash and look at "Previous power-on". <a href="/events.txt">Open as text</a></p><pre id="events">Loading...</pre>
@@ -511,17 +507,6 @@ $('hC').onchange=function(){hView.c=this.value;showHealth();saveView()};
 $('hFit').onchange=function(){hView.fit=this.checked;showHealth();saveView()};
 $('colReset').onclick=function(){cols=DEFAULT_COLS.slice();showTrips();showColList();saveCols()};
 $('dl').onclick=exportLocal;
-$('impBtn').onclick=function(){$('impFile').click()};
-$('impFile').onchange=function(){
-  var file=this.files[0],m=$('impMsg'),b=$('impBtn');this.value='';if(!file)return;
-  var fd=new FormData();fd.append('file',file);b.disabled=true;m.textContent='Importing '+file.name+'. Keep LeafDash powered...';
-  fetch('/api/import',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(j){
-    if(!j.ok){m.textContent='Not imported. '+j.error;return}
-    m.textContent=(j.added?'Added '+j.added+' of '+j.found+' trips.':'No new trips in this file.')+(j.already?' '+j.already+' were already here.':'')+
-      (j.filled?' '+j.filled+' of those got their missing battery readings (capacity, SOH, Hx).':'')+
-      (j.unreadable?' '+j.unreadable+' could not be read and were skipped.':'');
-    tripCount=-1;load();
-  }).catch(function(){m.textContent='The connection dropped. Reload the page to see whether the trips arrived; importing the file again is safe.'}).then(function(){b.disabled=false})};
 var rT;window.addEventListener('resize',function(){clearTimeout(rT);rT=setTimeout(function(){if(T.length)showCharts()},200)});
 var tripCount=-1;
 // Measured capacity and the energy-per-1% curve (soccurve on LeafDash).

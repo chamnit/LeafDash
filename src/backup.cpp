@@ -397,3 +397,13 @@ ImportResult importRun() {
   } else evlog("import failed: %s", res.error.c_str());
   return res;
 }
+
+String eraseTripData() {
+  if (tripLive.active) return "LeafDash is recording a trip. Do this with the car off: power LeafDash from a USB charger.";
+  const uint32_t n = storageTripCount();
+  if (!storageErase()) { evlog("erasing the trip log failed"); return "LeafDash's storage isn't working. The trips couldn't be erased."; }
+  socCurveReset();
+  socCurveFitFromTrips();                           // forgets the fit made from the old trips
+  evlog("all trip data erased from the web page (%u trips)", (unsigned)n);
+  return "";
+}

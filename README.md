@@ -335,7 +335,7 @@ Wi-Fi is off while driving (in Drive or Reverse), so it doesn't compete with the
 
 ## Backup, moving to another LeafDash, Leaf Spy history
 
-At the bottom of the trips page, under **Backup and import**:
+On the **Settings** page, under **Advanced** (at the bottom):
 
 - **Download backup** saves the whole trip log (charging sessions too) and the measured battery curve in one file, `leafdash_backup.bin`. Settings aren't in it.
 - **Import a file** adds trips from such a backup, or from **Leaf Spy's trip log** (the file named `TripChrgLog...csv`).
@@ -349,6 +349,8 @@ Import sorts everything by date and skips trips that are already there, so impor
 **Leaf Spy trips** bring date, duration, distance, odometer, energy, regen, GIDs, pack voltage, Ah, SOH, Hx and the charge counts. Leaf Spy's trip log has no charge %, temperatures, heater/A/C energy, peak power, cell voltages, tires or 12V, so those stay blank, as does the firmware number. Leaf Spy's "Energy" already has regen taken off, so LeafDash adds it back for "Energy out". Its times are local: set your time zone in Settings first. These trips aren't used for the measured battery curve, which needs charge %.
 
 Ah, SOH and Hx are kept exactly as Leaf Spy wrote them. If Leaf Spy trips in the log are missing them, importing the file again fills them in.
+
+**Erasing everything.** In the same place, **Erase all trip data**. It asks you to type ERASE first. It removes all trips, charging sessions and the measured battery curve, and keeps your settings. It can't be undone, so download a backup first. Like import, it's refused while a trip is being recorded.
 
 ## Dates
 

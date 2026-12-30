@@ -38,3 +38,6 @@ uint32_t backupTripCount();
 // Merge IMPORT_FILE into the log. The file is removed either way. Refused
 // while a trip is being recorded.
 ImportResult importRun();
+// Erase every trip and the measured battery curve. Settings stay. Refused
+// while a trip is being recorded. Returns an empty string, or what went wrong.
+String eraseTripData();
