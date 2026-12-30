@@ -32,6 +32,10 @@ async def main():
             await pg.screenshot(path=os.path.join(OUT, 'web_health.png'), full_page=True, clip={'x': 110, 'y': y0, 'width': 880, 'height': 450})
             y0 = await top_of(pg, '#effChart') - 90
             await pg.screenshot(path=os.path.join(OUT, 'web_efficiency.png'), full_page=True, clip={'x': 110, 'y': y0, 'width': 880, 'height': 380})
+            # Advanced: downloads, backup, import, erase
+            await pg.click('#adv summary'); await pg.wait_for_timeout(300)
+            y0 = await top_of(pg, '#adv') - 12; y1 = await bottom_of(pg, '#adv')
+            await pg.screenshot(path=os.path.join(OUT, 'web_advanced.png'), full_page=True, clip={'x': 110, 'y': y0, 'width': 880, 'height': y1 - y0 + 12})
             # Phone: top of the page, and settings
             ph = await b.new_page(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
             await ph.goto('http://127.0.0.1:8811/'); await ph.wait_for_timeout(1500)

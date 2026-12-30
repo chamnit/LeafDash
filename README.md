@@ -7,18 +7,19 @@ No battery needed: it runs from the car's USB port.
 
 Works with **2011–2025 Leafs**: 24 kWh (ZE0/AZE0), 30 kWh (AZE0), and 40 / 62 kWh (ZE1). Developed and tested on a 2017 30 kWh; the 2018+ support follows published decodes and hasn't been tried in a 2018+ car yet.
 
-<p>
-  <img src="docs/images/screen_main.png" width="32%" alt="Main screen: pack kWh, SOC, SOH, Hx, temperature, tires">
-  <img src="docs/images/screen_efficiency.png" width="32%" alt="Efficiency card: one bar per quarter mile of this trip">
-  <img src="docs/images/screen_recent.png" width="32%" alt="Recent trips: distance and efficiency">
-</p>
+**Two displays to choose from**, with the same readings, trip log and web page:
+
+| 2.13" e-paper (Elecrow CrowPanel) | 1.47" color touch screen (Waveshare) |
+|---|---|
+| <img src="docs/images/screen_main.png" width="380" alt="E-paper main screen: pack kWh, SOC, SOH, Hx, temperature, tires"> | <img src="docs/images/lcd_main.png" width="380" alt="Color main screen with the same readings"> |
+| Easy to read in sunlight, needs outside light at night. Buttons and a rotary switch. More pages (tires, efficiency bars, recent trips, health trend). | Lit, dims at night, in the Leaf dash's colors. Works by touch, sideways or upright. Smaller. |
 
 <p>
   <img src="docs/images/web_overview.png" width="62%" alt="Web page: battery, cells, range and 30-day stats">
   <img src="docs/images/web_phone.png" width="30%" alt="The same page on a phone">
 </p>
 
-More pictures: [the device's screens](#the-screen) and [the web page](#the-web-page).
+More pictures: [the e-paper screens](#e-paper-screens), [the color screens](#color-touch-screen) and [the web page](#the-web-page).
 
 ## Model years
 
@@ -40,7 +41,8 @@ About $35–60 in parts, no soldering:
 
 | Part | What to get | About |
 |---|---|---|
-| **Display + computer** | **Elecrow CrowPanel ESP32 2.13" E-paper HMI Display** (model DIE01021S). The ESP32-S3 chip, screen, buttons and USB-C are all on one board. | $12–14 from Elecrow, about $25 on Amazon |
+| **Display + computer** (one of these) | **Elecrow CrowPanel ESP32 2.13" E-paper HMI Display** (model DIE01021S). The ESP32-S3 chip, screen, buttons and USB-C are all on one board. | $12–14 from Elecrow, about $25 on Amazon |
+| | **Waveshare ESP32-C6-Touch-LCD-1.47**. The ESP32-C6 chip, color touch screen and USB-C on one board. Get the **Touch** version: the one without (ESP32-C6-LCD-1.47) is wired differently and won't work. | about $15 from Waveshare |
 | **OBD dongle** | A **Bluetooth LE** ELM327 dongle. Developed with the **Veepeak OBDCheck BLE**. | $20–35 |
 | **Power** | A USB-C cable and a car USB port or 12 V USB adapter. LeafDash runs only while the car is on. | |
 | Optional | A **DS3231 clock module** so every trip gets a date even with no phone hotspot (see "Dates"). | $3 |
@@ -49,7 +51,7 @@ Prices are rough, from late 2026.
 
 ### Does the dongle have to be Bluetooth LE?
 
-Yes. The CrowPanel's ESP32-S3 chip only has Bluetooth LE ("Bluetooth Low Energy", the newer low-power kind). It can't talk to "Classic" Bluetooth at all, and the firmware is written for LE on both builds.
+Yes. The chips on both boards only have Bluetooth LE ("Bluetooth Low Energy", the newer low-power kind). They can't talk to "Classic" Bluetooth at all, and the firmware is written for LE on every board.
 
 - **Will work:** dongles sold as "Bluetooth LE", "BLE", "Bluetooth 4.0" or **"works with iPhone"**: iPhones only connect to OBD dongles over LE. Dual-mode dongles (LE and Classic), like the Veepeak OBDCheck BLE, are fine.
 - **Won't work:** "Android only" dongles (Classic Bluetooth), and Wi-Fi dongles.
@@ -57,24 +59,22 @@ Yes. The CrowPanel's ESP32-S3 chip only has Bluetooth LE ("Bluetooth Low Energy"
 
 A dongle plugged into the OBD port draws a little power all the time. If the car will sit for days, unplug it (see "Note on the 12V battery").
 
-### Other boards
+### Supported boards
 
-There are two more builds. One is for a plain **ESP32 dev board + 128x64 I2C OLED** (SSD1306 / SSD1315 / SH1106), wired to the board's I2C pins:
+| Build | Hardware | Pages | Trip log holds |
+|---|---|---|---|
+| `crowpanel213` (default) | Elecrow CrowPanel ESP32-S3, 2.13" e-paper. No wiring. | All | ~58,000 trips |
+| `waveshare_c6` | Waveshare ESP32-C6-Touch-LCD-1.47, color touch screen. No wiring. Newer, so less tried than the e-paper one. | LEAF, TRIP, BATTERY, CELLS, LINK, charging | ~58,000 trips |
+| `esp32dev` | Plain ESP32 dev board + 128x64 I2C OLED (SSD1306 / SSD1315 / SH1106), wired to the board's I2C pins | LEAF, TRIP, BATTERY, CELLS (text), LINK | ~9,500 trips |
 
-| Build | Hardware | Trip log holds |
-|---|---|---|
-| `crowpanel213` (default) | Elecrow CrowPanel ESP32-S3 2.13" e-paper. No wiring. | ~58,000 trips |
-| `esp32dev` | ESP32-WROOM-32 dev board + 128x64 I2C OLED | ~9,500 trips |
-| `waveshare_c6` | Waveshare ESP32-C6-Touch-LCD-1.47 (1.47" color touch screen). No wiring. **New: not tried on a real board yet** | ~58,000 trips |
-
-**On the Waveshare board:** tap the right side of the screen for the next page, the left side for the previous one. Hold a finger on the screen for a second to open the settings menu: tap a row to change it, the top left to go back and the top right for more rows. It closes by itself after a minute. The setup network is in that menu too, or hold the BOOT button for 5 seconds. Text is in Open Sans ([license](docs/licenses/OpenSans-OFL.txt)), close to the lettering on the dash. The pages are laid out like the e-paper ones. Amber or red means a low charge or a hot or very cold battery. The colors match the 2013–2017 Leaf dash; on the CELLS page the white bar is the lowest cell. It has the LEAF, TRIP, BATTERY, CELLS and LINK pages, a charging screen and "Trip saved". Choose landscape or portrait (either way up) on the setup page under *Screen direction*, and the color of the dividing line under *Accent color* (white unless you change it). The line under each page title is the charge: blue up to the current charge, dark purple after that, with a red empty end. At night the screen dims by the clock (30% from 7 pm to 7 am unless you change it on the setup page). It stays at full brightness until LeafDash knows the time. The version without touch (ESP32-C6-LCD-1.47) has different wiring and won't work with this build.
+You can move your trips from one board to another: see [Backup](#backup-moving-to-another-leafdash-leaf-spy-history).
 
 ## Quick start
 
-1. **Flash it.** With PlatformIO: `pio run -e crowpanel213 -t upload` (or `-e esp32dev`). Libraries install automatically. Or flash a ready-made file from your web browser (see "Flashing from a web browser").
+1. **Flash it.** With PlatformIO: `pio run -e crowpanel213 -t upload` for the e-paper board, `pio run -e waveshare_c6 -t upload` for the color touch screen (or `-e esp32dev`). Libraries install automatically. Or flash a ready-made file from your web browser (see "Flashing from a web browser").
 2. **Plug in the dongle** and power LeafDash from a USB port or 12V USB adapter in the car. If Leaf Spy is open and connected to the dongle, close it: a BLE dongle takes one connection at a time.
 3. **Set it up from your phone** (once, with the car parked):
-   - On the LeafDash press **MENU → Setup network** (or hold MENU for 5 s). It restarts into setup mode and shows a Wi-Fi network name, **LeafDash-XXXX**. Join it from your phone (no password).
+   - On the e-paper board, press **MENU → Setup network** (or hold MENU for 5 s). On the color touch screen, hold a finger on the screen for a second and pick **Setup network** (or hold BOOT for 5 s). It restarts into setup mode and shows a Wi-Fi network name, **LeafDash-XXXX**. Join it from your phone (no password).
    - The setup page opens by itself. If it doesn't, browse to **http://192.168.4.1**.
    - Optionally give it a **device name** (also its Wi-Fi network name and web address, e.g. "Blue Leaf" → http://blue-leaf.local) and a **password** for its own network.
    - Pick your home Wi-Fi, enter its password, optionally add your car or phone hotspot (for dates on every drive), choose your battery size (24 or 30 kWh), what the main screen shows, and °F/°C. Tap **Save**.
@@ -83,9 +83,13 @@ There are two more builds. One is for a plain **ESP32 dev board + 128x64 I2C OLE
 
 **LeafDash's own network** is off unless you turn it on (setup page: "Run LeafDash's own Wi-Fi network while parked"). Turn it on if there's no home Wi-Fi in reach of the car and you don't use a hotspot: then join **LeafDash-XXXX** (or your device name) with your phone while parked and open http://192.168.4.1. The setup network (MENU → Setup network) always opens it, whatever the setting.
 
-**Change settings later:** open the web page and tap *Settings*, or hold **MENU** (CrowPanel) / the **page button** (OLED) for 5 seconds.
+**Change settings later:** open the web page and tap *Settings*, or change them on the device: **MENU** on the e-paper board, a finger held on the color touch screen for a second.
 
 ## The screen
+
+Both displays show the same information in the same layout. The e-paper one has a few more pages. This part covers [what each looks like](#e-paper-screens), then what the pages mean.
+
+### E-paper screens
 
 | | | |
 |---|---|---|
@@ -95,17 +99,45 @@ There are two more builds. One is for a plain **ESP32 dev board + 128x64 I2C OLE
 | ![Link](docs/images/screen_link.png) Dongle, Wi-Fi, clock | | |
 | ![Trip saved](docs/images/screen_saved.png) After shifting into Park | ![Charging](docs/images/screen_charging.png) Charging | ![Settings](docs/images/screen_menu.png) Settings menu |
 
+### Color touch screen
 
-**What it shows when:**
+| | | |
+|---|---|---|
+| ![Main](docs/images/lcd_main.png) Main (you choose what's in each area) | ![Trip](docs/images/lcd_trip.png) Current trip | ![Battery](docs/images/lcd_battery.png) Battery: capacity, SOH, Hx, pack, 12V |
+| ![Cells](docs/images/lcd_cells.png) All 96 cells, the lowest in white | ![Link](docs/images/lcd_link.png) Dongle, Wi-Fi, clock | ![Charging](docs/images/lcd_charging.png) Charging |
+| ![Trip saved](docs/images/lcd_saved.png) After shifting into Park | ![Settings](docs/images/lcd_menu.png) Settings menu | |
+
+Upright, the same pages are stacked:
+
+<p>
+  <img src="docs/images/lcd_main_portrait.png" width="19%" alt="Main screen, upright">
+  <img src="docs/images/lcd_trip_portrait.png" width="19%" alt="Current trip, upright">
+  <img src="docs/images/lcd_battery_portrait.png" width="19%" alt="Battery, upright">
+  <img src="docs/images/lcd_cells_portrait.png" width="19%" alt="Cells, upright">
+  <img src="docs/images/lcd_menu_portrait.png" width="19%" alt="Settings menu, upright">
+</p>
+
+- **Next / previous page:** tap the right / left side of the screen.
+- **Settings menu:** hold a finger on the screen for a second. Tap a row to change it, the top left to go back, the top right for more rows. It closes by itself after a minute.
+- **Setup network:** in that menu, or hold the **BOOT** button for 5 seconds.
+- **Direction:** sideways or upright, either way up (*Direction* in the menu under Display, or *Screen direction* on the setup page).
+- **The line under the title** is the charge: blue up to the current charge, dark purple after that, with a red empty end.
+- **Colors** match the 2013–2017 Leaf dash. Amber or red means a low charge, or a hot or very cold battery. *Accent color* sets the dividing line (white unless you change it).
+- **At night** it dims by the clock: 30% from 7 pm to 7 am unless you change it. It stays at full brightness until LeafDash knows the time.
+- Text is in Open Sans ([license](docs/licenses/OpenSans-OFL.txt)), close to the lettering on the dash.
+
+### What it shows when
+
 - **Power-on:** "LeafDash" with three dots underneath that fill in as it gets going, and one line saying what it's doing or what to do: *Searching for dongle...* (no dots filled), *Connecting to VEEPEAK...* (1), *Setting up dongle...* (2), *Loading data...* (3, a few seconds while the car's battery controller wakes up), or, if no dongle is found, *Dongle not found* / *Phone app connected to it?* / *Press OK to pick a dongle* in turn.
 - **Car on, driving or about to:** live data (pages below).
 - **Shifted into Park after driving:** the trip is saved, then the screen changes **once** to **"Trip saved, safe to switch off"** (no numbers). Switch off as soon as you see it.
-- **After that, nothing changes.** E-paper keeps its picture without power, so "Trip saved" stays on the glass while the car is parked, and at the next power-on until live data replaces it.
+- **After that, nothing changes.** On e-paper, "Trip saved" stays on the glass while the car is parked, and at the next power-on until live data replaces it, because e-paper keeps its picture without power. The color screen goes dark with the car's USB power.
 - **Shift out of Park** and live data comes back. It's the **same trip**: a stop at a drive-thru or a store with the car left on doesn't start a new one. A trip ends when the car is switched off. To split it yourself, put it in Park and choose **MENU → Split trip**.
 - **Switched off in Drive** (no Park): the trip is still kept. LeafDash saves it each time the car stands still for 2 s, so it's saved up to that stop. You just don't get the "Trip saved" screen. The connection log notes it at the next power-on.
-- **Any button press** shows the data pages for 30 seconds.
+- **Any button press** (or a tap on the color screen) shows the data pages for 30 seconds.
 
-**CrowPanel buttons:**
+### E-paper buttons and menu
+
 - **Rotary up / down:** previous / next screen (in menus: move up / down)
 - **Rotary press (OK):** full refresh, clears ghosting (in menus: change the setting or open it)
 - **MENU:** settings menu. **Hold 5 s:** setup network (not while driving)
@@ -131,6 +163,8 @@ There are two more builds. One is for a plain **ESP32 dev board + 128x64 I2C OLE
 The two Wi-Fi lines are at the bottom: open the menu and turn the rotary **up** two or three clicks to reach them.
 
 Changes save immediately. The same settings are on the setup web page, where the time zone is picked from your phone.
+
+### Pages and icons
 
 **Top bar on every page:** the page name, live power in kW with a bar (power out fills right, regen fills left; the ticks under it step with each fresh reading, so a frozen screen is obvious), and status icons in the top-right corner:
 - **Wi-Fi symbol:** connected to home Wi-Fi or a hotspot. Arcs stepping up one by one: joining. No symbol: Wi-Fi off (normal while driving).
@@ -181,6 +215,8 @@ Open it on any phone or computer on the same network as LeafDash (see "See your 
 **Downloads** (under *Advanced*, near the bottom): every trip as a spreadsheet file in your units and time zone, or the raw file in UTC.
 
 <p><img src="docs/images/web_phone.png" width="40%" alt="Trips page on a phone"> <img src="docs/images/web_settings_phone.png" width="40%" alt="Settings page on a phone"></p>
+
+![Advanced: downloads, backup, import, erase](docs/images/web_advanced.png)
 
 The pictures come from a test copy of the page with made-up trips (`make -C test readme-web`).
 
@@ -359,6 +395,7 @@ The board has no battery-backed clock, so it gets the time from:
 1. **Your phone's hotspot (no hardware).** Add your phone's hotspot on the setup page. For the first 10 minutes after each power-on, and again for 5 minutes once the car starts answering, while the clock isn't set, LeafDash keeps looking for it (every 12 s parked, every 30 s while driving), gets the internet time through it, then turns Wi-Fi off. Once the car is on, the hotspot comes first (home Wi-Fi every third try) and, in the first minute, it's tried every few seconds: the phone usually turns it on 10–15 s after the car starts. After the first time it joins, it remembers the hotspot's exact name and asks for it by name straight away. That matters on iPhones: the hotspot usually doesn't show up in Wi-Fi scans unless the phone's Personal Hotspot page is open, but it still answers a device that asks for it by name. If it isn't joining, open that page on the phone once, or press **MENU → Wi-Fi connection** to try again right away. To make it automatic on an iPhone, add a Shortcuts automation: **Automation → Bluetooth → [your Leaf's Bluetooth] → Is Connected → Set Personal Hotspot: On**, set to run immediately. The phone then turns its hotspot on whenever it connects to the car. Uses a few KB of data per drive.
 2. **A DS3231 clock module (about $3).** Keeps time on its own coin cell. Every trip gets a date, anywhere.
    - CrowPanel: wire it to the 4-pin header marked GND / 3V3 / IO41 / IO40: GND→GND, VCC→3V3, **SDA→IO41, SCL→IO40**.
+   - Color touch screen: wire it to the board's SDA and SCL pins (GPIO 18 and 19), plus 3V3 and GND.
    - OLED build: put it on the same SDA/SCL pins as the OLED (GPIO 21/22).
    - It's detected automatically. Many cheap DS3231 boards try to charge their coin cell: fit a rechargeable LIR2032, or remove the charging diode/resistor if you use a CR2032.
 **Getting the time fast.** Once LeafDash is on Wi-Fi (home or hotspot) it asks three time servers directly (Google, Cloudflare, NIST, by address, so there's no name lookup to wait for) every 1.5 s until one answers, usually within a second. If none answers within 6 s (some networks block time requests), it reads the date from a web server's reply instead. The connection log notes how long it took ("time: 2 s after joining Wi-Fi"). The ESP32's own time client still runs as a backup; on its own it sometimes took 30–40 s, because it waits about 15 s before repeating a lost request.
@@ -403,18 +440,20 @@ Not needed: trips are saved when you shift into Park. The CrowPanel does have a 
 
 ## Flashing from a web browser
 
-`python3 tools/release.py` builds both boards and puts two files per board in `release/` (it needs PlatformIO and esptool):
+`python3 tools/release.py` builds every board and puts two files per board in `release/` (it needs PlatformIO and esptool):
 
 - `leafdash-<board>-full.bin`: everything. Write it at **0x0**. Use it the first time. It clears saved settings (Wi-Fi, dongle, units) but keeps your trips.
 - `leafdash-<board>-update.bin`: the app only. Write it at **0x10000**. Keeps settings and trips.
 
 To flash: open the [online ESP flasher](https://espressif.github.io/esptool-js/) in Chrome or Edge (Safari and Firefox can't talk to USB devices), plug in the board, click **Connect**, pick its port, enter the address, choose the file, and click **Program**. Then press reset. Don't tick "Erase flash": that deletes your trips.
 
-**Check the address every time.** The online flasher fills in **0x1000** by itself (right for older ESP32 boards, wrong for this one). A file written at 0x1000 overwrites the board's start-up code and settings, and the board won't start: the serial log repeats `Checksum failure`. Fix: write `leafdash-crowpanel213-full.bin` at **0x0**. Your trips survive (they're stored much further up), but settings are reset, so redo Wi-Fi setup.
+**Check the address every time.** The online flasher fills in **0x1000** by itself (right for older ESP32 boards like `esp32dev`, wrong for the e-paper and color touch boards). A file written at 0x1000 overwrites the board's start-up code and settings, and the board won't start: the serial log repeats `Checksum failure`. Fix: write your board's `-full.bin` (`leafdash-crowpanel213-full.bin` or `leafdash-waveshare_c6-full.bin`) at **0x0**. Your trips survive (they're stored much further up), but settings are reset, so redo Wi-Fi setup.
 
 From a terminal instead: `esptool write-flash 0x0 release/leafdash-crowpanel213-full.bin`.
 
 ## Flashing with the Arduino IDE
+
+For the e-paper and OLED boards. For the color touch screen, use PlatformIO or the browser.
 
 1. Make a folder named `LeafDash`, copy everything from `src/` into it, and rename `main.cpp` to `LeafDash.ino`.
 2. In `config.h`, set `BOARD_CROWPANEL_213` to 1 (CrowPanel) or 0 (OLED).
@@ -482,6 +521,7 @@ The firmware is PlatformIO (Arduino framework). Host-side checks need only `g++`
 ```
 make -C test            # every source compiles against host shims + trip distance simulation
 make -C test ui         # e-paper layout test (after one `pio run -e crowpanel213`)
+make -C test ui-lcd     # color touch screen layout test, sideways and upright, rounded corners included
 make -C test web        # web page screenshots against a mock LeafDash (needs Playwright)
 python3 test/web/mock_server.py live 8801   # work on the pages in a browser
 ```

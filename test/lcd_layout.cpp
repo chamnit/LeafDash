@@ -26,7 +26,8 @@ SeenDevice seenDevices[MAX_SEEN]; uint8_t seenCount = 0; bool pickerActive = fal
 static String CHOSEN = "none";
 void chooseDongle(const String& a, const String&) { CHOSEN = a; pickerActive = false; }
 uint32_t storageTotalKB() { return 5000; }
-uint32_t storageUsedKB() { return 4999; }
+static uint32_t USED_KB = 4999;
+uint32_t storageUsedKB() { return USED_KB; }
 static bool CLOCK_SET = true;
 static uint32_t NOW = 1764340000;           // 9:26 am in New York
 bool clockValid() { return CLOCK_SET; }
@@ -177,10 +178,36 @@ static void testMenu() {
   settings = before; seenCount = 0; wakeUntil = 0;
 }
 
-int main() {
+// The README's pictures (make -C test snapshots-lcd): same readings as the
+// e-paper ones (ui_snapshots.cpp), so the two displays can be compared.
+static void readme() {
+  settings.tz = "EST5EDT"; settings.dongleName = dongleName = "VEEPEAK"; settings.dongleMac = "aa:03"; settings.name = "LeafDash";
+  const uint8_t slots[6] = { M_KWH, M_SOC, M_SOH, M_HX, M_TEMP, M_TIRES };
+  memcpy(settings.slots, slots, 6);
+  USED_KB = 120;
+  for (int rot = 0; rot < 2; rot++) {
+    settings.screenRot = rot; uiBegin();
+    auto reading = [](float kw) {
+      setLive(kw, false); lastReplyAt = millis(); netStatus.staOn = true;
+      for (int i = 0; i < 96; i++) leaf.cells[i] = 3918 + (int)(8 * sin(i / 5.0)) - (i == 36 ? 18 : 0);
+    };
+    tripLive = TripLive(); chargeLive = ChargeLive();
+    tripLive.active = tripLive.moving = tripLive.distanceKnown = tripLive.accKnown = true;
+    tripLive.distanceM = 12.4f * 1609.344f; tripLive.whUsed = 3900; tripLive.whIn = 650; tripLive.socStart = 84.1f;
+    tripLive.startMs = millis() - 24 * 60000;
+    const char* names[PAGE_COUNT] = { "main", "trip", "battery", "cells", "link" };
+    for (int p = 0; p < PAGE_COUNT; p++) { reading(18.2f); page = p; check(names[p], MODE_DATA); snap(std::string("readme_") + names[p]); }
+    reading(0.4f); check("saved", MODE_SAVED); snap("readme_saved");
+    chargeLive.active = true; chargeLive.kw = 6.4f; chargeLive.whAdded = 8200; reading(-6.4f); check("charging", MODE_CHARGE); snap("readme_charging");
+    menuOpen(MENU_MAIN); check("menu", MODE_MENU); snap("readme_menu"); menuClose();
+  }
+}
+
+int main(int argc, char** argv) {
   settings.nightPct = 30; settings.nightFrom = 19 * 60; settings.nightTo = 7 * 60;
   settings.tempF = true; settings.cards = CARDS_ALL; settings.carUnits = ODO_MI; settings.newPackAh = 79; settings.chargeScreen = true;
   setenv("TZ", "EST5EDT", 1); tzset();
+  if (argc > 1 && !strcmp(argv[1], "readme")) { readme(); printf("%d problems\n", problems); return problems ? 1 : 0; }
   const uint8_t def[6] = { M_SOC, M_KWH, M_SOH, M_HX, M_TEMP, M_TIRES };
   const char* pages[PAGE_COUNT] = { "main", "trip", "battery", "cells", "link" };
   for (int rot = 0; rot < 4; rot++) {

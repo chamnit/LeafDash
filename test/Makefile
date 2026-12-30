@@ -7,6 +7,7 @@
 #   make -C test ui         e-paper layout test (needs Adafruit GFX, see below)
 #   make -C test ui-lcd     color LCD layout test, landscape and portrait
 #   make -C test snapshots  README pictures of the e-paper screens
+#   make -C test snapshots-lcd  README pictures of the color LCD screens
 #   make -C test web        web page screenshots against a mock LeafDash
 #   make -C test readme-web README pictures of the web pages
 #
@@ -25,7 +26,7 @@ FLAGS := -std=gnu++17 -DBOARD_CROWPANEL_213=1 -Ishims -I$(SRC)
 # of github.com/adafruit/Adafruit-GFX-Library.
 GFX_DIR ?= ../.pio/libdeps/crowpanel213/Adafruit GFX Library
 
-.PHONY: all syntax sim import ui ui-lcd snapshots web readme-web clean
+.PHONY: all syntax sim import ui ui-lcd snapshots snapshots-lcd web readme-web clean
 all: syntax sim import
 
 syntax:
@@ -75,6 +76,10 @@ $(BUILD)/ui_snapshots: ui_snapshots.cpp $(SRC)/ui_epd.cpp $(SRC)/metrics.cpp $(S
 
 snapshots: $(BUILD)/ui_snapshots
 	cd $(BUILD) && ./ui_snapshots && python3 ../../tools/pbm_to_png.py screen_*.pbm --out ../../docs/images
+
+# README pictures of the color LCD screens -> docs/images/lcd_*.png (needs Python Pillow)
+snapshots-lcd: $(BUILD)/ui_lcd
+	cd $(BUILD) && ./ui_lcd readme && python3 ../../tools/ppm_to_png.py lcd_readme_*.ppm --out ../../docs/images
 
 # Needs Python 3 with Playwright (pip install playwright; playwright install chromium).
 web:
