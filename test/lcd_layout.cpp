@@ -52,6 +52,16 @@ static void check(const std::string& what, Mode m) {
   const std::string name = std::string(landscape() ? "landscape " : "portrait ") + what;
   g_boxes.clear(); g_cutText.clear(); render(m);
   if (!g_cutText.empty() && g_cutText.rfind("OBDII-VEE", 0) != 0) problem(name + " CUT OFF '" + g_cutText + "'");
+  // The glass has rounded corners (radius about 25 pixels, measured in Waveshare's
+  // drawing): nothing may be drawn in the cut-off part. 26 leaves a little room.
+  {
+    const int R = 26; int lost = 0, lx = 0, ly = 0;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+      const float dx = R - (std::min(x, W - 1 - x) + 0.5f), dy = R - (std::min(y, H - 1 - y) + 0.5f);
+      if (dx > 0 && dy > 0 && dx * dx + dy * dy > R * R && picture[y * W + x]) { if (!lost++) { lx = x; ly = y; } }
+    }
+    if (lost) problem(name + " CORNER cuts off " + std::to_string(lost) + " pixels near " + std::to_string(lx) + "," + std::to_string(ly));
+  }
   // Text may sit fully inside a "... box]" (tile, ring), not across its edge.
   auto holds = [](const Box& o, const Box& b) { return o.s.size() > 4 && o.s.compare(o.s.size() - 4, 4, "box]") == 0 &&
     b.x >= o.x && b.y >= o.y && b.x + b.w <= o.x + o.w && b.y + b.h <= o.y + o.h; };
@@ -194,6 +204,14 @@ int main() {
       memcpy(settings.slots, def, 6);
       chargeLive.kw = worst ? 146.8f : 6.4f; chargeLive.whAdded = 27800; setLive(-6.4f, worst);
       check("charge" + w, MODE_CHARGE); if (!worst && rot < 2) snap("charging");
+      // Title icons: Wi-Fi, clock not set, no dongle, one or two at a time.
+      for (int k = 1; k < 8; k++) for (int p = 0; p < PAGE_COUNT; p++) {
+        netStatus.staOn = k & 1; CLOCK_SET = !(k & 2); setLive(120, worst);
+        if (k & 4) { linkState = LINK_SCAN; lastError = "dongle not found"; }
+        page = p; check(std::string(pages[p]) + " icons " + std::to_string(k) + w, MODE_DATA);
+        if (!worst && rot < 2 && p == PAGE_MAIN) snap("icons" + std::to_string(k));
+      }
+      netStatus.staOn = false; CLOCK_SET = true; lastError = ""; setLive(-6.4f, worst); page = PAGE_MAIN;
       check("saved", MODE_SAVED);       if (!worst && rot < 2) snap("saved");
       netStatus.apName = worst ? "My Very Long Leaf Name12" : "LeafDash-1A2B";
       check("setup" + w, MODE_SETUP);   if (!worst && rot < 2) snap("setup");

@@ -303,6 +303,12 @@ static void centeredName(int y, const String& s, Font big) {
 // bar, then rows of label and value. Portrait stacks what doesn't fit side by side.
 static const int HEAD = 28;                // title and power bar
 static const int EDGE = 4;                 // screen edge to content
+// The glass has rounded corners (radius about 25 pixels). Text and icons in the
+// title line, and the last line, stay this far from the side; everything else
+// near the bottom ends FOOT pixels up, where the curve is within EDGE.
+// test/lcd_layout.cpp checks it.
+static const int CORNER = 12;
+static const int FOOT = 12;
 
 // The dividing lines (setup page: Accent color).
 static Color accent() {
@@ -369,9 +375,9 @@ static void noDongleIcon(int x) {
 static void header(const char* title) {
   noteBox(0, 0, W, HEAD, "[header box]");
   advanceBeat();
-  text(landscape() ? MEDIUM : fitFont(MEDIUM, title, 94), EDGE, 20, title, GREY);
+  text(landscape() ? MEDIUM : fitFont(MEDIUM, title, 82), CORNER, 20, title, GREY);
   const int slots = landscape() ? 2 : 1;                     // portrait: only the most urgent one
-  int x = W - 17, used = 0;
+  int x = W - 15 - CORNER, used = 0;
   if (linkState == LINK_SCAN && lastError.indexOf("found") >= 0) { noDongleIcon(x); x -= 18; used++; }
   if (used < slots && !clockValid()) { clockIcon(x); x -= 18; used++; }
   if (used < slots && netStatus.staOn) wifiIcon(x, 3);
@@ -380,9 +386,9 @@ static void header(const char* title) {
     const float kw = fresh(leaf.g2, leaf.g2At) && leaf.packV > 0 ? livePowerKw() : 0;
     if (landscape()) {
       const String v = String((int)lroundf(kw)) + " kW";
-      text(ROW, 186 - textWidth(ROW, v), 20, v);
-      powerBar(192, 88, kw);
-    } else powerBar(102, 50, kw);
+      text(ROW, 176 - textWidth(ROW, v), 20, v);
+      powerBar(182, 88, kw);
+    } else powerBar(97, 44, kw);
   }
   chargeLine(HEAD - 5);
 }
@@ -398,7 +404,7 @@ static void row(int y, int xl, int xr, const char* label, const String& value, C
 struct Line { const char* label; String value; Color color = WHITE; };
 // Five rows from `top` down. Portrait: label above value.
 static void fiveRows(const Line* l, int top = HEAD) {
-  const int h = (H - top - 1) / 5;
+  const int h = (H - top - (landscape() ? 10 : 1)) / 5;
   for (int i = 0; i < 5; i++) {
     const int y = top + i * h;
     if (landscape()) { row(y + (h + 16) / 2, EDGE, W - EDGE, l[i].label, l[i].value, l[i].color); continue; }
@@ -582,9 +588,9 @@ static void drawCells() {
   if (landscape()) {
     text(LABEL, W - 2 - textWidth(LABEL, String(mx)), y0 + 11, String(mx), GREY);      // the scale
     text(LABEL, W - 2 - textWidth(LABEL, String(mn)), y0 + h, String(mn), GREY);
-    noteBox(W / 2, 117, 1, 52, "[divider]"); fillRect(W / 2, 117, 1, 52, accent());
-    row(136, EDGE, W / 2 - 8, "Low", low);  row(136, W / 2 + 8, W - EDGE, "High", String(mx));
-    row(163, EDGE, W / 2 - 8, "Avg", avg);  row(163, W / 2 + 8, W - EDGE, "Spread", spread);
+    noteBox(W / 2, 114, 1, 50, "[divider]"); fillRect(W / 2, 114, 1, 50, accent());
+    row(133, EDGE, W / 2 - 8, "Low", low);  row(133, W / 2 + 8, W - EDGE, "High", String(mx));
+    row(159, EDGE, W / 2 - 8, "Avg", avg);  row(159, W / 2 + 8, W - EDGE, "Spread", spread);
   } else {
     const int y = y0 + 2 * step + 21;
     row(y, EDGE, W - EDGE, "Low", low);       row(y + 27, EDGE, W - EDGE, "High", String(mx));
@@ -645,7 +651,7 @@ static void drawSaved() {
 
 static void drawSetup() {
   noteBox(0, 0, W, HEAD, "[header box]");
-  text(MEDIUM, EDGE, 20, landscape() ? "LEAFDASH SETUP" : "SETUP", GREY);
+  text(MEDIUM, CORNER, 20, landscape() ? "LEAFDASH SETUP" : "SETUP", GREY);
   divider(HEAD - 2);
   if (landscape()) {
     text(ROW, EDGE, 54, "1. On your phone, join Wi-Fi:", GREY);
@@ -659,7 +665,7 @@ static void drawSetup() {
     centered(166, "2. Then visit:", ROW, GREY);
     centered(200, "192.168.4.1", MEDIUM);
   }
-  text(LABEL, W - EDGE - textWidth(LABEL, "Hold to cancel"), H - 6, "Hold to cancel", GREY);
+  text(LABEL, W - CORNER - textWidth(LABEL, "Hold to cancel"), H - 6, "Hold to cancel", GREY);
 }
 
 // Power-on: the name, three step dots and what's happening or what to do.
@@ -709,7 +715,7 @@ static bool noteShowing() { return *menuNote && millis() - menuNoteAt < 3000; }
 
 static const int MENU_HEAD = 36;
 static int menuRows() { return landscape() ? 3 : 6; }
-static int menuRowH() { return (H - MENU_HEAD) / menuRows(); }
+static int menuRowH() { return (H - MENU_HEAD - (landscape() ? 0 : 8)) / menuRows(); }
 
 static const char* const DIRECTIONS[4] = { "Landscape", "Portrait", "Landscape 2", "Portrait 2" };    // 2 = upside down
 static const char* const ACCENTS[ACCENT_COLORS] = { "White", "Blue", "Indigo", "Green", "Amber", "Red", "None" };
@@ -939,7 +945,7 @@ static void menuTapItem(int i) {
 }
 
 static bool menuAsks() { return menu == MENU_SPLIT || menu == MENU_SETUP; }   // text with two buttons
-static const int BUTTON_H = 44;
+static const int BUTTON_H = 40;
 
 static void menuTap(int x, int y) {
   if (y < MENU_HEAD + 4) {
@@ -950,7 +956,7 @@ static void menuTap(int x, int y) {
   }
   if (menu == MENU_ABOUT) { menuBack(); return; }
   if (menuAsks()) {
-    if (y < H - BUTTON_H - 6) return;
+    if (y < H - BUTTON_H - FOOT - 4) return;
     if (x < W / 2) { menuBack(); return; }
     if (menu == MENU_SETUP) { if (tripLive.moving) { menuBack(); note("Park first"); } else startSetup(); return; }
     menuClose();
@@ -962,7 +968,7 @@ static void menuTap(int x, int y) {
 }
 
 static void button(int x, int w, const char* s, Color c) {
-  const int y = H - BUTTON_H - 2;
+  const int y = H - BUTTON_H - FOOT;
   noteBox(x, y, w, BUTTON_H, "[button box]");
   fillRect(x, y, w, BUTTON_H, c);
   fillRect(x + 1, y + 1, w - 2, BUTTON_H - 2, BLACK);
@@ -973,8 +979,8 @@ static void drawMenu() {
   const int count = menuCount(), rows = menuRows(), h = menuRowH();
   if (menuFirst >= std::max(1, count)) menuFirst = 0;        // the dongle list got shorter
   noteBox(0, 0, W, MENU_HEAD, "[header box]");
-  text(MEDIUM, EDGE, 24, "<", ACCENT);
-  int right = W - EDGE;
+  text(MEDIUM, EDGE + 1, 24, "<", ACCENT);
+  int right = W - EDGE - 1;
   if (count > rows && !noteShowing()) {
     const String more = String(menuFirst / rows + 1) + "/" + String((count + rows - 1) / rows) + " >";
     right -= textWidth(MEDIUM, more);
@@ -1018,9 +1024,9 @@ static void drawMenu() {
       text(ROW, EDGE, y + (h + 16) / 2, label, list ? WHITE : GREY);
       if (value.length()) text(MEDIUM, W - EDGE - vw, y + (h + 16) / 2, value);
     } else {                               // too long for one line: value underneath
-      text(ROW, EDGE, y + 18, label, list ? WHITE : GREY);
+      text(ROW, EDGE, y + 17, label, list ? WHITE : GREY);
       Font g = fitFont(MEDIUM, value, room);
-      text(g, W - EDGE - textWidth(g, value), y + 43, fitText(g, value, room));
+      text(g, W - EDGE - textWidth(g, value), y + 41, fitText(g, value, room));
     }
     if (chosen) disc(W - EDGE - 8, y + h / 2, 5, ACCENT);
   }
