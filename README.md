@@ -178,7 +178,7 @@ Open it on any phone or computer on the same network as LeafDash (see "See your 
 
 ![Battery health chart](docs/images/web_health.png)
 
-**Downloads** (at the bottom): every trip as a spreadsheet file in your units and time zone, or the raw file in UTC.
+**Downloads** (under *Advanced*, near the bottom): every trip as a spreadsheet file in your units and time zone, or the raw file in UTC.
 
 <p><img src="docs/images/web_phone.png" width="40%" alt="Trips page on a phone"> <img src="docs/images/web_settings_phone.png" width="40%" alt="Settings page on a phone"></p>
 
@@ -335,7 +335,7 @@ Wi-Fi is off while driving (in Drive or Reverse), so it doesn't compete with the
 
 ## Backup, moving to another LeafDash, Leaf Spy history
 
-On the **Settings** page, under **Advanced** (at the bottom):
+On the trips page, under **Advanced** (near the bottom, above Diagnostics):
 
 - **Download backup** saves the whole trip log (charging sessions too) and the measured battery curve in one file, `leafdash_backup.bin`. Settings aren't in it.
 - **Import a file** adds trips from such a backup, or from **Leaf Spy's trip log** (the file named `TripChrgLog...csv`).

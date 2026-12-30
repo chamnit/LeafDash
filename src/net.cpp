@@ -508,7 +508,7 @@ static void handleImport() {
               ",\"already\":" + String(r.already) + ",\"filled\":" + String(r.filled) + ",\"unreadable\":" + String(r.unreadable) + "}");
 }
 
-// Settings page -> Advanced. The typed word is checked here too, so a stray
+// Trips page -> Advanced. The typed word is checked here too, so a stray
 // request can't erase anything.
 static void handleErase() {
   if (!fromOwnPage()) return;

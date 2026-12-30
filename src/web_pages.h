@@ -117,6 +117,8 @@ details{margin-top:18px;color:var(--muted)}
 details pre{white-space:pre-wrap;font-size:12px;background:var(--panel);padding:10px 12px;border-radius:10px;color:var(--ink)}
 @media (max-width:520px){.kwh{font-size:44px}.cell{height:100px}.stats b{font-size:26px}}
 @media (prefers-reduced-motion:reduce){.fill{transition:none}}
+#adv h3{font-size:17px;margin:24px 0 4px}#adv .tools .danger{background:#B3372B;color:#fff}#adv button:disabled{opacity:.4;cursor:default}
+#erWord{display:block;font:inherit;margin-top:6px;padding:9px 12px;width:100%;max-width:260px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink)}.msg:empty{display:none}
 </style></head><body><main>
 
 <div class="top"><h1 id="name">LeafDash</h1><span class="brk"></span><span class="pill" id="pill"><i></i><span id="pillTxt">Connecting</span></span><a class="setbtn" href="/setup"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</a></div>
@@ -167,12 +169,27 @@ details pre{white-space:pre-wrap;font-size:12px;background:var(--panel);padding:
 <div id="capChart" class="chart"></div>
 <p class="note">Dots: one 1% step of the charge the battery reports, measured one by one (the energy that went out while the charge fell through it). Grey steps: a first fit from your past drives, one value per 10% band, used until the dots fill in. Dashed: what the battery's own figures assume (every 1% the same). For the totals, steps not covered yet are filled in from their neighbours, and below the lowest one with the battery's own average per 1%. <a href="/soccurve.csv">Download the curve</a></p>
 
-<h2>Your data</h2>
+<p class="note" id="info"></p>
+<details id="adv"><summary>Advanced (downloads, backup, import, erase)</summary>
+<h3>Your data</h3>
 <p class="sub">Every trip, in a spreadsheet file. Times are in your time zone; the raw file is in UTC for scripts.</p>
 <div class="tools"><button type="button" id="dl">Download trips</button><a class="btn alt" href="/trips.csv">Raw file (UTC)</a></div>
 <p class="note">On iPhone, downloads don't work in the Wi-Fi sign-in pop-up. Open this page in Safari instead, at <b class="host">http://leafdash.local</b> (or http://192.168.4.1 on LeafDash's own network).</p>
-<p class="note">Backup, import (another LeafDash or Leaf Spy) and erasing are in <a href="/setup#adv">Settings, under Advanced</a>.</p>
-<p class="note" id="info"></p>
+<h3>Backup and import</h3>
+<p class="sub">Move your log to another LeafDash, or bring in your Leaf Spy history. Import adds the trips that aren't here yet, sorted by date, and skips the rest. Trip numbers change to match.</p>
+<div class="tools"><a class="btn alt" href="/backup.bin">Download backup</a><button type="button" class="alt" id="impBtn">Import a file</button><input type="file" id="impFile" accept=".bin,.csv" hidden></div>
+<p class="msg" id="impMsg" role="status"></p>
+<p class="note">Import takes a LeafDash backup (leafdash_backup.bin) or Leaf Spy's trip log (the file named TripChrgLog...csv). Leaf Spy trips have no charge %, temperatures or cell voltages, so those stay blank. For Leaf Spy, set your time zone in <a href="/setup">Settings</a> first. Do this with the car off and LeafDash on a USB charger, and download a backup first.</p>
+<h3>Erase all trip data</h3>
+<p class="sub">Removes every trip, charging session and the measured battery curve from this LeafDash. Settings stay. This can't be undone.</p>
+<div class="tools"><button type="button" id="erOpen" class="danger">Erase all trip data...</button></div>
+<div id="erBox" hidden>
+<p><b id="erCount">All trips</b> will be erased for good. Download a backup first (above) if you may want them again.</p>
+<label for="erWord">Type ERASE to confirm</label>
+<input id="erWord" autocomplete="off" autocapitalize="characters" spellcheck="false">
+<div class="tools"><button type="button" id="erGo" class="danger" disabled>Erase for good</button><button type="button" id="erNo" class="alt">Cancel</button></div></div>
+<p class="msg" id="erMsg" role="status"></p>
+</details>
 <details id="diagBox"><summary>Diagnostics (raw replies from the car, connection log)</summary><pre id="diag"></pre>
 <p class="note">Connection log: what LeafDash did with Bluetooth, Wi-Fi and the car, this power-on and the three before. If something didn't connect, power-cycle LeafDash and look at "Previous power-on". <a href="/events.txt">Open as text</a></p><pre id="events">Loading...</pre>
 </details>
@@ -515,6 +532,28 @@ $('hC').onchange=function(){hView.c=this.value;showHealth();saveView()};
 $('hFit').onchange=function(){hView.fit=this.checked;showHealth();saveView()};
 $('colReset').onclick=function(){cols=DEFAULT_COLS.slice();showTrips();showColList();saveCols()};
 $('dl').onclick=exportLocal;
+// Advanced: import, and erase.
+$('impBtn').onclick=function(){$('impFile').click()};
+$('impFile').onchange=function(){
+  var file=this.files[0],m=$('impMsg'),b=$('impBtn');this.value='';if(!file)return;
+  var fd=new FormData();fd.append('file',file);b.disabled=true;m.textContent='Importing '+file.name+'. Keep LeafDash powered...';
+  fetch('/api/import',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(j){
+    if(!j.ok){m.textContent='Not imported. '+j.error;return}
+    m.textContent=(j.added?'Added '+j.added+' of '+j.found+' trips.':'No new trips in this file.')+(j.already?' '+j.already+' were already here.':'')+
+      (j.filled?' '+j.filled+' of those got their missing battery readings (capacity, SOH, Hx).':'')+
+      (j.unreadable?' '+j.unreadable+' could not be read and were skipped.':'');
+    tripCount=-1;load();
+  }).catch(function(){m.textContent='The connection dropped. Reload the page to see whether the trips arrived; importing the file again is safe.'}).then(function(){b.disabled=false})};
+// Erase all trips, after typing the word.
+function erShow(on){$('erBox').hidden=!on;$('erOpen').hidden=on;$('erWord').value='';$('erGo').disabled=true}
+$('erOpen').onclick=function(){$('erMsg').textContent='';erShow(true);$('erWord').focus();
+  fetch('/api/status').then(function(r){return r.json()}).then(function(j){var n=j.store.trips;$('erCount').textContent=n==1?'1 trip':n+' trips'}).catch(function(){})};
+$('erNo').onclick=function(){erShow(false)};
+$('erWord').oninput=function(){$('erGo').disabled=this.value.trim().toUpperCase()!='ERASE'};
+$('erGo').onclick=function(){$('erGo').disabled=true;
+  fetch('/api/erase',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'confirm=ERASE'})
+   .then(function(r){return r.text().then(function(t){erShow(false);$('erMsg').textContent=r.ok?'All trip data has been erased.':t;if(r.ok){tripCount=-1;load()}})})
+   .catch(function(){erShow(false);$('erMsg').textContent='The connection dropped. Reload the page to see whether the trips are gone.'})};
 var rT;window.addEventListener('resize',function(){clearTimeout(rT);rT=setTimeout(function(){if(T.length)showCharts()},200)});
 var tripCount=-1;
 // Measured capacity and the energy-per-1% curve (soccurve on LeafDash).
@@ -567,7 +606,6 @@ h3{font-size:16px;margin:24px 0 0;padding-top:12px;border-top:1px solid #ddd}
 .wheel small{display:block;font-size:11px;font-weight:400;color:#777}
 .wheel.pick{background:#2b6cb0;color:#fff;border-color:#2b6cb0}.wheel.pick small{color:#dde}
 .slot{display:flex;align-items:center;gap:8px;margin:4px 0}.slot span{flex:0 0 96px;font-size:14px}
-[hidden]{display:none!important}summary{cursor:pointer;font-weight:600}.btn{display:block;margin-top:12px;padding:12px;font-size:16px;text-align:center;text-decoration:none;background:#2b6cb0;color:#fff;border-radius:8px}.danger{background:#c53030}.plain{background:#718096;margin-top:8px}button:disabled{opacity:.4}
 </style></head><body>
 <h1>LeafDash setup</h1>
 <p><a href="/">&larr; Trips and downloads</a></p>
@@ -671,25 +709,6 @@ For a phone on iPhone, turn the hotspot on automatically: Shortcuts &rarr; Autom
 <div class="hint" id="bleHint">Most people can leave this alone. LeafDash remembers the first dongle that works, so it never connects to someone else's.</div>
 <button type="submit">Save and restart</button>
 </form>
-<details id="adv"><summary>Advanced</summary>
-<h3>Backup and import</h3>
-<div class="hint">Move your log to another LeafDash, or bring in your Leaf Spy history. Import adds the trips that aren't here yet, sorted by date, and skips the rest. Trip numbers change to match.</div>
-<a class="btn" href="/backup.bin">Download backup</a>
-<button type="button" id="impBtn" style="margin-top:8px">Import a file</button>
-<input type="file" id="impFile" accept=".bin,.csv" hidden>
-<p id="impMsg" role="status"></p>
-<div class="hint">Import takes a LeafDash backup (leafdash_backup.bin) or Leaf Spy's trip log (the file named TripChrgLog...csv). Leaf Spy trips have no charge %, temperatures or cell voltages, so those stay blank. For Leaf Spy, set and save the time zone above first. Do this with the car off and LeafDash on a USB charger, and download a backup first.</div>
-<h3>Erase all trip data</h3>
-<div class="hint">Removes every trip, charging session and the measured battery curve from this LeafDash. Settings stay. This can't be undone.</div>
-<button type="button" id="erOpen" class="danger">Erase all trip data...</button>
-<div id="erBox" hidden>
-<p><b id="erCount">All trips</b> will be erased for good. Download a backup first (above) if you may want them again.</p>
-<label for="erWord">Type ERASE to confirm</label>
-<input id="erWord" autocomplete="off" autocapitalize="characters" spellcheck="false">
-<button type="button" id="erGo" class="danger" disabled>Erase for good</button>
-<button type="button" id="erNo" class="plain">Cancel</button></div>
-<p id="erMsg" role="status"></p>
-</details>
 <p><a href="/">Back to trips</a></p>
 <script>
 function $(i){return document.getElementById(i)}
@@ -750,28 +769,6 @@ fetch('/api/status').then(function(r){return r.json()}).then(function(j){var s=j
   $('tireReset').onclick=function(){var raw=[0,0,0,0];for(var w=0;w<4;w++)raw[m[w]]=psi[w];psi=raw;m=[0,1,2,3];pick=-1;$('tireMsg').textContent='Back to the car\'s own positions. Save to keep it.';drawTires()};
   drawTires();
   });
-// Advanced: opened from the trips page's link. Import, and erase.
-if(location.hash=='#adv'){$('adv').open=true;$('adv').scrollIntoView()}
-$('impBtn').onclick=function(){$('impFile').click()};
-$('impFile').onchange=function(){
-  var file=this.files[0],m=$('impMsg'),b=$('impBtn');this.value='';if(!file)return;
-  var fd=new FormData();fd.append('file',file);b.disabled=true;m.textContent='Importing '+file.name+'. Keep LeafDash powered...';
-  fetch('/api/import',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(j){
-    if(!j.ok){m.textContent='Not imported. '+j.error;return}
-    m.textContent=(j.added?'Added '+j.added+' of '+j.found+' trips.':'No new trips in this file.')+(j.already?' '+j.already+' were already here.':'')+
-      (j.filled?' '+j.filled+' of those got their missing battery readings (capacity, SOH, Hx).':'')+
-      (j.unreadable?' '+j.unreadable+' could not be read and were skipped.':'');
-  }).catch(function(){m.textContent='The connection dropped. Look at the trips page to see whether the trips arrived; importing the file again is safe.'}).then(function(){b.disabled=false})};
-// Erase all trips, after typing the word.
-function erShow(on){$('erBox').hidden=!on;$('erOpen').hidden=on;$('erWord').value='';$('erGo').disabled=true}
-$('erOpen').onclick=function(){$('erMsg').textContent='';erShow(true);$('erWord').focus();
-  fetch('/api/status').then(function(r){return r.json()}).then(function(j){var n=j.store.trips;$('erCount').textContent=n==1?'1 trip':n+' trips'}).catch(function(){})};
-$('erNo').onclick=function(){erShow(false)};
-$('erWord').oninput=function(){$('erGo').disabled=this.value.trim().toUpperCase()!='ERASE'};
-$('erGo').onclick=function(){$('erGo').disabled=true;
-  fetch('/api/erase',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'confirm=ERASE'})
-   .then(function(r){return r.text().then(function(t){erShow(false);$('erMsg').textContent=r.ok?'All trip data has been erased.':t})})
-   .catch(function(){erShow(false);$('erMsg').textContent='The connection dropped. Look at the trips page to see whether the trips are gone.'})};
 fetch('/api/scan').then(function(r){return r.json()}).then(function(l){
   var seen={},o='';l.sort(function(a,b){return b.rssi-a.rssi}).forEach(function(n){if(n.ssid&&!seen[n.ssid]){seen[n.ssid]=1;o+='<option value="'+n.ssid.replace(/"/g,'&quot;')+'">'}});
   $('nets').innerHTML=o;$('scanHint').textContent=l.length?'Tap the box to pick from nearby networks.':'No networks found. Type the name.'})
