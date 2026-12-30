@@ -102,6 +102,14 @@ int main(int argc, char** argv) {
   { std::string k = L; k.replace(k.find("odo mi"), 6, "odo km"); k.replace(k.find("dist mi"), 7, "dist km");
     size_t p; for (const char* s : { "07/04/2025", "7/4/2025", "12/20/2025", "12/21/2025", "12/22/2025", "12/23/2025" }) { p = k.find(std::string("\n") + s); int x, y, z; sscanf(s, "%d/%d/%d", &x, &y, &z); k.replace(p + 1, strlen(s), std::to_string(y) + "/" + std::to_string(x) + "/" + std::to_string(z)); }
     wipe(); r = import(k); check("day/month dates and km", r.ok && r.added == 5 && at(0).startEpoch == 1751655600 && at(0).odoStartM == 50000000); }
+  { // Ah/SOH/Hx stuck: 19 the same (fine), then 25 the same (only the first is real), then a new value
+    std::string k = HEAD; char b[200]; int day = 0;
+    auto rows = [&](int n, const char* ah) { for (int i = 0; i < n; i++, day++) { snprintf(b, sizeof b, "%d/%d/2025,12:00:00,%d.0,00:10:00,5.0,0,1000,14,200,186,%s,75.00%%,45.00,380.00,370.00,1000,-10,0,100,3\r\n", 1 + day / 28, 1 + day % 28, 40000 + day * 10, ah); k += b; } };
+    rows(19, "60.100"); rows(25, "60.000"); rows(2, "59.900");
+    wipe(); r = import(k);
+    bool good = r.ok && r.added == 46 && r.repeated == 24;
+    for (uint32_t i = 0; i < 46; i++) { const TripRec t = at(i); const bool blank = i > 19 && i < 44; good &= (t.ah100 == 0) == blank && (t.sohLbc100 == 0) == blank && (t.hx100 == 0) == blank && t.whUsed == 1010; }
+    check("battery readings stuck for 20+ rows are blank after the first", good); }
   check("some other CSV is refused", !import("a,b,c\n1,2,3\n").ok);
 
   if (argc > 1) {
@@ -112,7 +120,7 @@ int main(int argc, char** argv) {
     r = import(s);
     double m = 0, wh = 0; int ch = 0, noDist = 0;
     for (uint32_t i = 0; i < storageTripCount(); i++) { TripRec t = at(i); if (!(t.flags & TRIP_LEAFSPY)) continue; if (t.flags & TRIP_CHARGE) { ch++; continue; } if (t.odoStartM == ODO_NONE) { noDist++; continue; } m += t.odoEndM - t.odoStartM; wh += (double)t.whUsed - t.whIn; }
-    printf("  %u rows: %u added, %u already here, %u unreadable; %d charging, %d without distance; %.0f mi, %.2f mi/kWh %s\n", r.found, r.added, r.already, r.unreadable, ch, noDist, m / 1609.344, m / 1609.344 / (wh / 1000), r.error.c_str());
+    printf("  %u rows: %u added, %u already here, %u unreadable, %u stuck readings blanked; %d charging, %d without distance; %.0f mi, %.2f mi/kWh %s\n", r.found, r.added, r.already, r.unreadable, r.repeated, ch, noDist, m / 1609.344, m / 1609.344 / (wh / 1000), r.error.c_str());
     check("sorted and numbered", r.ok && sorted() && numbered());
     r = import(s); check("again: nothing added", r.ok && !r.added);
   }

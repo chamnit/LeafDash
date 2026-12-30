@@ -291,7 +291,7 @@ function chart(box,o){
   var s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+o.label+'">';
   var yn=o.yn||4;for(var i=0;i<=yn;i++){var v=y0+(y1-y0)*i/yn,y=Y(v);s+='<line class="grid" x1="'+L+'" x2="'+(W-R)+'" y1="'+y+'" y2="'+y+'"/><text x="'+(L-6)+'" y="'+(y+4)+'" text-anchor="end">'+(o.yfmt?o.yfmt(v):f(v,1))+'</text>'}
   (o.xticks||[]).forEach(function(t){s+='<text x="'+X(t[0])+'" y="'+(H-6)+'" text-anchor="middle">'+t[1]+'</text>'});
-  if(o.line){var d=o.line.map(function(p,i){return (i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)}).join('');s+='<path d="'+d+'" fill="none" stroke="'+(o.lineColor||'var(--ink)')+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'}
+  if(o.line){var d=o.line.map(function(p,i){return (i&&!p[2]?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)}).join('');s+='<path d="'+d+'" fill="none" stroke="'+(o.lineColor||'var(--ink)')+'" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'}
   if(o.fit)s+='<line x1="'+X(o.fit[0][0]).toFixed(1)+'" y1="'+Y(o.fit[0][1]).toFixed(1)+'" x2="'+X(o.fit[1][0]).toFixed(1)+'" y2="'+Y(o.fit[1][1]).toFixed(1)+'" stroke="var(--ink)" stroke-width="2" stroke-dasharray="7 5"/>';
   o.x.forEach(function(xv,i){if(o.y[i]===null)return;var c=o.dots?o.dots(i):null;s+='<circle cx="'+X(xv).toFixed(1)+'" cy="'+Y(o.y[i]).toFixed(1)+'" r="'+(o.r||4)+'" '+(c||'fill="'+(o.dot||'var(--blue)')+'" fill-opacity="'+(o.op||.55)+'"')+'><title>'+(o.tip?o.tip(i):'')+'</title></circle>'});
   box.innerHTML=s+'</svg>';
@@ -350,10 +350,11 @@ function saveView(){$('hSaved').textContent='';try{localStorage.setItem('ldChart
 function showHealth(){
   loadView();$('healthLegend').hidden=true;
   var yk=HY[hView.y],xk=hView.x,dr=drives(),note='';
+  // Ten or more drives in a row without a reading break the line (gap).
   // Drives without the chosen x (no date, no odometer reading: the first
   // trips, before it could be read) are left out, and the note says how many.
-  var xd=HX[xk],hp=[],missing=0;
-  dr.forEach(function(t,i){var y=yk[2](t),x=xd[1](t,i);if(y===null)return;if(x===null){missing++;return}hp.push({x:x,y:y,t:t})});
+  var xd=HX[xk],hp=[],missing=0,blank=0;
+  dr.forEach(function(t,i){var y=yk[2](t),x=xd[1](t,i);if(y===null){blank++;return}if(x===null){missing++;return}hp.push({x:x,y:y,t:t,gap:blank>=10});blank=0});
   if(missing)note=' '+missing+(missing==1?' drive has':' drives have')+' no '+(xk=='date'?'date':xk=='odo'?'odometer reading':xd[0].toLowerCase())+' and '+(missing==1?'is':'are')+' left out.';
   hp.sort(function(a,b){return a.x-b.x});
   if(hp.length<2){$('healthChart').innerHTML='<p class="empty">Needs two drives with '+yk[0]+' and '+xd[0].toLowerCase()+'.</p>';$('healthSub').textContent='How the battery is aging, from each drive.';return}
@@ -378,7 +379,7 @@ function showHealth(){
       (miss&&have.length?'<span class="miss"><i style="border:1.5px solid var(--muted)"></i>no reading ('+miss+')</span>':'');
     $('healthLegend').hidden=false}
   var dots=cv?function(i){return cv[i]===null?'fill="var(--mist)" stroke="var(--muted)" stroke-width="1.5"':'fill="'+heat(c1>c0?(cv[i]-c0)/(c1-c0):.5)+'" stroke="var(--mist)" stroke-width="1"'}:null;
-  chart($('healthChart'),{x:xs,y:hy,dots:dots,r:cv?4.5:xd[2]&&!fit?2.5:3.5,y0:r3[0],y1:r3[1],yn:r3[2],line:xd[2]&&!fit?hp.map(function(p){return [p.x,p.y]}):null,fit:fit,lineColor:cv?'var(--line)':'var(--green)',dot:'var(--green)',op:.6,
+  chart($('healthChart'),{x:xs,y:hy,dots:dots,r:cv?4.5:xd[2]&&!fit?2.5:3.5,y0:r3[0],y1:r3[1],yn:r3[2],line:xd[2]&&!fit?hp.map(function(p){return [p.x,p.y,p.gap]}):null,fit:fit,lineColor:cv?'var(--line)':'var(--green)',dot:'var(--green)',op:.6,
     xticks:tk,label:yk[0]+' against '+xd[0].toLowerCase(),yfmt:function(v){return f(v,1)},h:200,tip:function(i){return xlab(hp[i])+': '+f(hy[i],2)+' '+yk[1]+(cv&&cv[i]!==null?', '+hc[0].toLowerCase()+' '+cv[i]+tUn():'')}});
   var byT=hp.slice().sort(function(a,b){return (a.t.start||a.t.id)-(b.t.start||b.t.id)}),a=byT[0],b=byT[byT.length-1],ch=b.y-a.y,u=yk[1]=='%'?' points':' Ah';
   $('healthSub').textContent=yk[0]+' from each drive, against '+xd[0].toLowerCase()+'. Latest '+f(b.y,2)+(yk[1]=='%'?'%':' Ah')+', '+(ch>=0?'up ':'down ')+f(Math.abs(ch),2)+u+' since '+(a.t.start?day(a.t.start):'your first logged drive')+'.'+fitTxt+note;
@@ -525,7 +526,8 @@ $('impFile').onchange=function(){
   fetch('/api/import',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(j){
     if(!j.ok){m.textContent='Not imported. '+j.error;return}
     m.textContent=(j.added?'Added '+j.added+' of '+j.found+' trips.':'No new trips in this file.')+(j.already?' '+j.already+' were already here.':'')+
-      (j.unreadable?' '+j.unreadable+' could not be read and were skipped.':'');
+      (j.unreadable?' '+j.unreadable+' could not be read and were skipped.':'')+
+      (j.added&&j.repeated?' On '+j.repeated+' of the trips in this file, Leaf Spy only repeated an old battery reading, so capacity, SOH and Hx are blank there.':'');
     tripCount=-1;load();
   }).catch(function(){m.textContent='The connection dropped. Reload the page to see whether the trips arrived; importing the file again is safe.'}).then(function(){b.disabled=false})};
 var rT;window.addEventListener('resize',function(){clearTimeout(rT);rT=setTimeout(function(){if(T.length)showCharts()},200)});

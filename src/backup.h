@@ -29,6 +29,7 @@ struct ImportResult {
   uint32_t found = 0;          // trips in the file
   uint32_t added = 0;
   uint32_t already = 0;        // skipped: in the log already
+  uint32_t repeated = 0;       // Leaf Spy rows whose Ah/SOH/Hx were left blank (stuck, see backup.cpp)
   uint32_t unreadable = 0;     // skipped: damaged, unfinished or not understood
 };
 

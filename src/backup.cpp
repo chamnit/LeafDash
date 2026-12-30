@@ -171,6 +171,20 @@ static bool rowToTrip(char** f, int n, const Columns& c, bool dayFirst, uint32_t
   return true;
 }
 
+// Leaf Spy sometimes goes on writing its last Ah, SOH and Hx when it isn't
+// getting new ones. In a real export (645 rows) they normally change every day
+// or two, but three stretches had exactly the same three numbers for 145, 37
+// and 28 rows; the next longest was 14. From STUCK_ROWS on, only the first row
+// of a stretch keeps them, so the health chart shows a gap, not a false flat line.
+static const uint32_t STUCK_ROWS = 20;
+
+static bool blankHealth(File& f, uint32_t i) {
+  TripRec r;
+  if (!f.seek(i * sizeof r) || f.read((uint8_t*)&r, sizeof r) != sizeof r) return false;
+  r.ah100 = r.sohLbc100 = r.hx100 = 0;
+  return f.seek(i * sizeof r) && f.write((const uint8_t*)&r, sizeof r) == sizeof r;
+}
+
 // IMPORT_FILE (Leaf Spy) -> RECS. False with res.error set.
 static bool convertLeafSpy(ImportResult& res) {
   char line[400]; char* f[MAX_FIELDS];
@@ -196,19 +210,29 @@ static bool convertLeafSpy(ImportResult& res) {
   if (aBig && bBig) { res.error = "The dates in this file are mixed up (day and month swap places)."; return false; }
   const bool dayFirst = aBig || (!bBig && !c.miles);
 
-  File in = LittleFS.open(IMPORT_FILE, "r"), out = LittleFS.open(RECS, "w");
+  File in = LittleFS.open(IMPORT_FILE, "r"), out = LittleFS.open(RECS, "w+");
   bool ok = in && out;
   if (ok) {
     LineReader lr(in);
     lr.next(line, sizeof line);                     // header
-    uint32_t prevEnd = ODO_NONE;
+    uint32_t prevEnd = ODO_NONE, n = 0, runLen = 0;
+    String runKey;                                  // Ah, SOH and Hx as written in the file
     while (ok && lr.next(line, sizeof line)) {
       if (!line[0]) continue;
       res.found++;
       TripRec r;
       if (!rowToTrip(f, splitFields(line, f), c, dayFirst, prevEnd, r)) { res.unreadable++; continue; }
       if (r.odoEndM != ODO_NONE) prevEnd = r.odoEndM;
+      const String key = String(f[c.at[C_AH]]) + "," + f[c.at[C_SOH]] + "," + f[c.at[C_HX]];
+      runLen = key == runKey ? runLen + 1 : 1;
+      runKey = key;
+      if (runLen > STUCK_ROWS) { r.ah100 = r.sohLbc100 = r.hx100 = 0; res.repeated++; }
       ok = out.write((const uint8_t*)&r, sizeof r) == sizeof r;
+      n++;
+      if (ok && runLen == STUCK_ROWS) {             // now it's clear: go back for the ones already written
+        for (uint32_t i = n - STUCK_ROWS + 1; ok && i < n; i++) { ok = blankHealth(out, i); res.repeated++; }
+        ok = ok && out.seek(n * sizeof r);
+      }
     }
   }
   if (in) in.close();

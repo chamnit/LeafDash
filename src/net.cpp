@@ -505,7 +505,7 @@ static void handleImport() {
   lastWebMs = millis();
   server.send(200, "application/json", String("{\"ok\":") + (r.ok ? "true" : "false") + ",\"leafSpy\":" + (r.leafSpy ? "true" : "false") +
               ",\"error\":\"" + jsonEscape(r.error) + "\",\"found\":" + String(r.found) + ",\"added\":" + String(r.added) +
-              ",\"already\":" + String(r.already) + ",\"unreadable\":" + String(r.unreadable) + "}");
+              ",\"already\":" + String(r.already) + ",\"repeated\":" + String(r.repeated) + ",\"unreadable\":" + String(r.unreadable) + "}");
 }
 
 // Captive portal: send any unknown request on our own network to the page.
