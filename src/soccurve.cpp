@@ -35,6 +35,20 @@ void socCurveSave() {
   dirty = false;
 }
 
+static_assert(sizeof steps == SOC_CURVE_BYTES, "curve backup size");
+void socCurveExport(uint8_t* out) { memcpy(out, steps, sizeof steps); }
+
+void socCurveMerge(const uint8_t* in) {
+  for (int i = 0; i < SOC_STEPS; i++) {
+    Step s;
+    memcpy(&s, in + i * sizeof s, sizeof s);
+    if (!(s.seen > steps[i].seen && s.seen < 1000) || !isfinite(s.wh) || !isfinite(s.ah)) continue;
+    steps[i] = s;
+    dirty = true;
+  }
+  socCurveSave();
+}
+
 void socCurveReset() {
   memset(steps, 0, sizeof steps);
   dirty = true;

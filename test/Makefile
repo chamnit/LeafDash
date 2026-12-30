@@ -3,6 +3,7 @@
 #   make -C test            syntax + distance simulation (no extra downloads)
 #   make -C test syntax     every firmware source compiles against the host shims
 #   make -C test sim        trip distance simulation (odometer steps, wheel speed)
+#   make -C test import     backup and Leaf Spy import, merging, power cuts
 #   make -C test ui         e-paper layout test (needs Adafruit GFX, see below)
 #   make -C test ui-lcd     color LCD layout test, landscape and portrait
 #   make -C test snapshots  README pictures of the e-paper screens
@@ -24,8 +25,8 @@ FLAGS := -std=gnu++17 -DBOARD_CROWPANEL_213=1 -Ishims -I$(SRC)
 # of github.com/adafruit/Adafruit-GFX-Library.
 GFX_DIR ?= ../.pio/libdeps/crowpanel213/Adafruit GFX Library
 
-.PHONY: all syntax sim ui ui-lcd snapshots web readme-web clean
-all: syntax sim
+.PHONY: all syntax sim import ui ui-lcd snapshots web readme-web clean
+all: syntax sim import
 
 syntax:
 	@fail=0; for f in $(SRC)/*.cpp; do \
@@ -42,6 +43,13 @@ $(BUILD)/sim_distance: sim_distance.cpp $(SRC)/trip.cpp $(SRC)/storage.cpp $(SRC
 
 sim: $(BUILD)/sim_distance
 	LEAFDASH_QUIET=1 ./$(BUILD)/sim_distance
+
+$(BUILD)/import_test: import_test.cpp $(SRC)/backup.cpp $(SRC)/storage.cpp $(SRC)/soccurve.cpp $(SRC)/*.h | $(BUILD)
+	$(CXX) $(FLAGS) -O1 -w -o $@ import_test.cpp $(SRC)/backup.cpp $(SRC)/storage.cpp $(SRC)/soccurve.cpp
+
+# LEAFSPY=file also runs a real Leaf Spy export through the import (don't commit it: it has part of the VIN).
+import: $(BUILD)/import_test
+	LEAFDASH_QUIET=1 ./$(BUILD)/import_test $(LEAFSPY)
 
 $(BUILD)/ui_overlap: ui_overlap.cpp $(SRC)/ui_epd.cpp $(SRC)/metrics.cpp $(SRC)/*.h | $(BUILD)
 	@test -f "$(GFX_DIR)/Adafruit_GFX.cpp" || { echo "Adafruit GFX not found at '$(GFX_DIR)'. Run 'pio run -e crowpanel213' once, or set GFX_DIR."; exit 1; }

@@ -35,6 +35,12 @@ bool socCurveCapacity(float& kwh, float& ah);
 bool socCurveKwhLeft(float soc, float& kwh);
 // Whole curve as CSV (soc, wh_per_pct, ah_per_pct, soc_seen, filled).
 String socCurveCsv();
+// For backups: the curve as SOC_CURVE_BYTES bytes, and merging one back in.
+// Per step the better measured of the two wins (not the sum, so importing the
+// same backup twice changes nothing).
+static const size_t SOC_CURVE_BYTES = SOC_STEPS * 12;
+void socCurveExport(uint8_t* out);
+void socCurveMerge(const uint8_t* in);
 void socCurveReset();                                  // forget everything (new pack)
 
 // A first, coarse curve from the trip log: each drive is one total over its

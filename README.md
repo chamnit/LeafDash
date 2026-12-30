@@ -333,6 +333,21 @@ On iPhone, open the page in Safari: the Wi-Fi sign-in pop-up can't save files.
 
 Wi-Fi is off while driving (in Drive or Reverse), so it doesn't compete with the Bluetooth link; the one exception is the hotspot search for the time in the first minutes, until the clock is set. Shift into Park and it rejoins within a few seconds, starting with the network it was last on. The setup network (MENU → Setup network) turns Bluetooth off, so live data and the trip meter scan don't run in it.
 
+## Backup, moving to another LeafDash, Leaf Spy history
+
+At the bottom of the trips page, under **Backup and import**:
+
+- **Download backup** saves the whole trip log (charging sessions too) and the measured battery curve in one file, `leafdash_backup.bin`. Settings aren't in it.
+- **Import a file** adds trips from such a backup, or from **Leaf Spy's trip log** (the file named `TripChrgLog...csv`).
+
+Import sorts everything by date and skips trips that are already there, so importing the same file twice is safe. Trip numbers change to match the new order. The old log is replaced only once the merged one is completely written.
+
+**To move a log to another board:** update both to the same firmware, download the backup from one and import it on the other. It's a copy, not a live sync: do it again later to bring over newer trips.
+
+**When:** with the car off and LeafDash on a USB charger. It's refused while a trip is being recorded.
+
+**Leaf Spy trips** bring date, duration, distance, odometer, energy, regen, GIDs, pack voltage, Ah, SOH, Hx and the charge counts. Leaf Spy's trip log has no charge %, temperatures, heater/A/C energy, peak power, cell voltages, tires or 12V, so those stay blank, as does the firmware number. Leaf Spy's "Energy" already has regen taken off, so LeafDash adds it back for "Energy out". Its times are local: set your time zone in Settings first. These trips aren't used for the measured battery curve, which needs charge %.
+
 ## Dates
 
 The board has no battery-backed clock, so it gets the time from:

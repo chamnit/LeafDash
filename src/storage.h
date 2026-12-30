@@ -6,7 +6,8 @@
 
 enum : uint8_t { ODO_UNKNOWN = 0, ODO_KM = 1, ODO_MI = 2 };
 enum : uint8_t { TRIP_COMPLETE = 0x01, TRIP_CHARGE = 0x02, TRIP_PARKED = 0x04, TRIP_SIGNFIX = 0x08,
-                 TRIP_RESCALED = 0x10 };   // energy recorded with the 1st current value, rescaled at boot (see storage.cpp)
+                 TRIP_RESCALED = 0x10,     // energy recorded with the 1st current value, rescaled at boot (see storage.cpp)
+                 TRIP_LEAFSPY = 0x20 };    // imported from Leaf Spy's trip log (backup.cpp)
 static const uint32_t ODO_NONE = 0xFFFFFFFFUL;
 
 #pragma pack(push, 1)
@@ -71,5 +72,7 @@ uint32_t storageNewTrip(TripRec& r);                    // assigns id, returns i
 bool storageWriteTrip(uint32_t index, const TripRec& r);
 void storageDropLastTrip(uint32_t id);                   // remove the newest trip
 void storageBackfillDates(uint32_t bootId, uint32_t nowEpoch, uint32_t nowUptime);
+// Swap in a complete new trip log of n trips (already written to /trips.new).
+bool storageReplace(const char* newFile, uint32_t n);
 uint32_t storageUsedKB();
 uint32_t storageTotalKB();

@@ -210,6 +210,7 @@ bool storageBegin() {
     // Power cut while dropping the last trip, after the old file was removed
     // but before the copy was renamed: the copy is the log.
     if (!LittleFS.exists(TRIPS) && LittleFS.exists(TRIPS_TMP)) LittleFS.rename(TRIPS_TMP, TRIPS);
+    for (const char* left : { "/import.tmp", "/import.rec" }) if (LittleFS.exists(left)) LittleFS.remove(left);   // power cut during an import
     migrate(); fixCurrentSign(); rescaleOldEnergy();
     count = countFromFile();
   }
@@ -286,6 +287,26 @@ void storageDropLastTrip(uint32_t id) {
   LittleFS.remove(TRIPS);
   LittleFS.rename(TRIPS_TMP, TRIPS);
   count = countFromFile();
+}
+
+bool storageReplace(const char* newFile, uint32_t n) {
+  if (!ok) return false;
+  File f = LittleFS.open(newFile, "r");
+  const bool whole = f && f.size() == n * sizeof(TripRec);
+  if (f) f.close();
+  if (!whole) return false;
+  // LittleFS replaces the old file in one step, safe against a power cut.
+  // Should that be refused, do it in two: migrate() finishes the rename at
+  // boot if the power goes in between (a leftover /trips.tmp would be picked
+  // first there, so it goes now).
+  bool good = LittleFS.rename(newFile, TRIPS);
+  if (!good) {
+    if (LittleFS.exists(TRIPS_TMP)) LittleFS.remove(TRIPS_TMP);
+    if (LittleFS.exists(TRIPS)) LittleFS.remove(TRIPS);
+    good = LittleFS.rename(newFile, TRIPS);
+  }
+  count = countFromFile();
+  return good;
 }
 
 uint32_t storageUsedKB()  { return ok ? LittleFS.usedBytes() / 1024 : 0; }

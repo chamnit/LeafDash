@@ -9,6 +9,7 @@
 #include "metrics.h"
 #include "evlog.h"
 #include "soccurve.h"
+#include "backup.h"
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <WebServer.h>
@@ -213,10 +214,10 @@ static String tripJson(const TripRec& r) {
   return b;
 }
 
-// All trips (or the last ?n=), oldest first.
+// All trips (or only the last ?n=), oldest first.
 static void sendTrips() {
   uint32_t count = storageTripCount();
-  uint32_t n = server.hasArg("n") ? server.arg("n").toInt() : 1000;
+  uint32_t n = server.hasArg("n") ? server.arg("n").toInt() : count;
   uint32_t from = count > n ? count - n : 0;
   server.setContentLength(CONTENT_LENGTH_UNKNOWN);
   server.send(200, "application/json", "");
@@ -443,6 +444,70 @@ static void handleSave() {
   restartAtMs = millis() + 1500;
 }
 
+// The whole log and the measured battery curve in one file, for another
+// LeafDash (or safekeeping). Format: backup.h.
+static void sendBackup() {
+  lastWebMs = millis();
+  BackupHead h = { BACKUP_MAGIC, 1, sizeof(TripRec), backupTripCount(), SOC_CURVE_BYTES };
+  server.sendHeader("Content-Disposition", "attachment; filename=leafdash_backup.bin");
+  server.setContentLength(sizeof h + h.trips * sizeof(TripRec) + SOC_CURVE_BYTES);
+  server.send(200, "application/octet-stream", "");
+  server.sendContent((const char*)&h, sizeof h);
+  static TripRec chunk[14];                        // about one network packet
+  for (uint32_t i = 0; i < h.trips;) {
+    const uint32_t got = storageReadRange(i, chunk, std::min<uint32_t>(14, h.trips - i));
+    if (!got) { server.client().stop(); return; }  // short file: the browser reports a failed download
+    server.sendContent((const char*)chunk, got * sizeof(TripRec));
+    i += got;
+  }
+  static uint8_t curve[SOC_CURVE_BYTES];
+  socCurveExport(curve);
+  server.sendContent((const char*)curve, sizeof curve);
+}
+
+// Import, step 1: the file arrives in pieces and goes to flash.
+static File importFile;
+static String importErr;
+static bool importGot = false;
+static size_t importRoom = 0;          // bytes the file may still take
+static void importUpload() {
+  HTTPUpload& u = server.upload();
+  lastWebMs = millis();
+  if (u.status == UPLOAD_FILE_START) {
+    importGot = false; importErr = "";
+    // Keep some room for the running log; the merge checks again for its own copy.
+    const size_t freeB = LittleFS.totalBytes() - LittleFS.usedBytes();
+    importRoom = freeB > 32768 ? freeB - 32768 : 0;
+    if (importFile) importFile.close();
+    const String o = server.header("Origin");
+    if (o.length() && o != "http://" + server.hostHeader()) importErr = "Changes are only accepted from LeafDash's own pages.";
+    else if (tripLive.active) importErr = "LeafDash is recording a trip. Import with the car off: power LeafDash from a USB charger.";
+    else { importFile = LittleFS.open(IMPORT_FILE, "w"); if (!importFile) importErr = "LeafDash couldn't store the file."; }
+  } else if (u.status == UPLOAD_FILE_WRITE) {
+    if (importErr.length() || !importFile) return;
+    if (u.currentSize > importRoom || importFile.write(u.buf, u.currentSize) != u.currentSize) importErr = "The file doesn't fit in LeafDash's free storage.";
+    else importRoom -= u.currentSize;
+  } else {
+    if (importFile) importFile.close();
+    importGot = u.status == UPLOAD_FILE_END;
+  }
+}
+
+// Step 2, once the whole file is here: merge it and say what happened.
+static void handleImport() {
+  ImportResult r;
+  if (importGot && !importErr.length()) r = importRun();
+  else {
+    r.error = importErr.length() ? importErr : String("The file didn't arrive completely. Try again.");
+    if (LittleFS.exists(IMPORT_FILE)) LittleFS.remove(IMPORT_FILE);
+  }
+  importGot = false; importErr = "";
+  lastWebMs = millis();
+  server.send(200, "application/json", String("{\"ok\":") + (r.ok ? "true" : "false") + ",\"leafSpy\":" + (r.leafSpy ? "true" : "false") +
+              ",\"error\":\"" + jsonEscape(r.error) + "\",\"found\":" + String(r.found) + ",\"added\":" + String(r.added) +
+              ",\"already\":" + String(r.already) + ",\"unreadable\":" + String(r.unreadable) + "}");
+}
+
 // Captive portal: send any unknown request on our own network to the page.
 static void handleNotFound() {
   if (netStatus.apOn && server.hostHeader() != WiFi.softAPIP().toString()) {
@@ -463,6 +528,8 @@ static void addRoutes() {
   server.on("/api/status", HTTP_GET, sendStatus);
   server.on("/api/trips", HTTP_GET, sendTrips);
   server.on("/trips.csv", HTTP_GET, sendTripsCsv);
+  server.on("/backup.bin", HTTP_GET, sendBackup);
+  server.on("/api/import", HTTP_POST, handleImport, importUpload);
   server.on("/api/time", HTTP_GET, handleTime);
   server.on("/api/soccurve", HTTP_GET, sendSocCurve);
   server.on("/soccurve.csv", HTTP_GET, [] {

@@ -55,6 +55,8 @@ class H(http.server.SimpleHTTPRequestHandler):
             fit={4:209,5:283,6:203,7:156,8:156,9:148}
             st=[([round(300-1.5*i,1),round((300-1.5*i)/370,4),3.0] if 62<=i<=97 else [None,None,0.0])+[fit.get(i//10)] for i in range(100)]
             return self.j({'steps':st,'measured':36,'fitted':60,'fitDrives':11,'kwh':22.3,'ah':60.4,'kwhLeft':12.9,'soc':72.0,'bmsAh':52.17,'bmsKwhFull':19.4})
+        if p=='/backup.bin':
+            b=b'LDBK mock'; self.send_response(200); self.send_header('Content-Disposition','attachment; filename=leafdash_backup.bin'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b); return
         if p=='/api/time': return self.j({})
         if p=='/api/ble': return self.j([{"name":"OBDII","addr":"aa:bb:cc:dd:ee:ff","rssi":-60,"obd":True}])
         if p=='/api/scan': return self.j([{"ssid":"HomeNet","rssi":-55},{"ssid":"My iPhone","rssi":-48}])
@@ -65,7 +67,11 @@ class H(http.server.SimpleHTTPRequestHandler):
         elif p=='/setup': self.path='/setup.html'
         return super().do_GET()
     def do_POST(self):
-        n=int(self.headers.get('Content-Length',0)); body=self.rfile.read(n).decode()
+        n=int(self.headers.get('Content-Length',0)); raw=self.rfile.read(n)
+        if self.path=='/api/import':     # counts CSV rows; anything else is refused
+            rows=raw.count(b'\n')-6 if b'Date,Time,odo' in raw else 0
+            return self.j({'ok':rows>0,'leafSpy':True,'error':'' if rows>0 else "This isn't a LeafDash backup or a Leaf Spy trip log.",'found':rows,'added':rows,'already':0,'unreadable':0})
+        body=raw.decode()
         if self.path in('/api/cols','/api/chart'):
             import urllib.parse; v=urllib.parse.parse_qs(body).get('v',[''])[0]; status['settings'][self.path[5:]]=v; print(self.path,v,flush=True)
             b=b'saved'; self.send_response(200); self.send_header('Content-Length','5'); self.end_headers(); self.wfile.write(b); return
